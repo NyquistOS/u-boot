@@ -1,3 +1,11 @@
 // SPDX-License-Identifier: (GPL-2.0 OR MIT)
 
 #include "mt6765-u-boot.dtsi"
+
+/ {
+	config {
+		/* Board ID straps, read like stock LK to select the DTBO entry */
+		board-id-gpios = <&pio 163 GPIO_ACTIVE_HIGH>,
+				 <&pio 164 GPIO_ACTIVE_HIGH>;
+	};
+};

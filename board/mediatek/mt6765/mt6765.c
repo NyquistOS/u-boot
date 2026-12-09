@@ -10,6 +10,8 @@
 #include <mmc.h>
 #include <part.h>
 #include <stdio.h>
+#include <asm/gpio.h>
+#include <dm/ofnode.h>
 #include <linux/ctype.h>
 
 /*
@@ -51,10 +53,38 @@ static void serialno_from_cid(struct mmc *mmc, char *serialno)
 		(mmc->cid[2] << 16) | (mmc->cid[3] >> 16));
 }
 
+/*
+ * Read the board ID from the straps listed in the board-id-gpios property
+ * of /config, most significant bit first, and select the DTBO entry with
+ * that id, as MediaTek's LK does.
+ */
+static void board_id_setup(void)
+{
+	struct gpio_desc gpios[4];
+	int i, count, id = 0;
+
+	if (env_get("adtbo_id"))
+		return;
+
+	count = gpio_request_list_by_name_nodev(ofnode_path("/config"),
+						"board-id-gpios", gpios,
+						ARRAY_SIZE(gpios), GPIOD_IS_IN);
+	if (count <= 0)
+		return;
+
+	for (i = 0; i < count; i++)
+		id = id << 1 | (dm_gpio_get_value(&gpios[i]) > 0);
+	gpio_free_list_nodev(gpios, count);
+
+	env_set_hex("adtbo_id", id);
+}
+
 int misc_init_r(void)
 {
 	char serialno[PROINFO_SERIALNO_LEN + 1];
 	struct mmc *mmc;
+
+	board_id_setup();
 
 	if (env_get("serial#"))
 		return 0;

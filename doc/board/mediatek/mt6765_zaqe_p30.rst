@@ -94,8 +94,11 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
   device is treated as unlocked (``androidboot.verifiedbootstate=orange``) and
   verification errors are reported but not fatal. U-Boot does not add a delay
   in the orange state.
-* The devicetree is taken from ``vendor_boot`` and the first entry of the DTBO
-  image is applied to it (see ``adtb_idx`` and ``adtbo_idx``). The
+* The devicetree is taken from ``vendor_boot`` and an entry of the DTBO image
+  is applied to it. Like stock LK, U-Boot reads the board ID straps
+  (GPIO163 and GPIO164, ``board-id-gpios`` in ``/config``) and sets
+  ``adtbo_id`` to the board ID (0 to 3): the entry with that id is used, or
+  the first entry if there is none (see ``adtb_idx`` and ``adtbo_idx``). The
   ``androidboot.*`` arguments are passed in the bootconfig section.
 
 * ``reboot bootloader`` and ``reboot recovery`` from Linux are honoured: the
@@ -158,8 +161,7 @@ reference, LK:
 * fills in ``/soc/emicen``, ``/emimpu``, ``/dramc``, the
   ``armpll_ll_enable`` property of ``/apmixed`` and the SCP status, and
   reorders the MSDC0 pinctrl states depending on a GPIO strap,
-* selects the DTBO entry by board ID (GPIO163 / GPIO164) and verifies it with
-  MediaTek's image signature instead of AVB,
+* verifies the DTBO image with MediaTek's image signature instead of AVB,
 * leaves the display panel lit, loads the SCP loader and firmware, the SPM
   firmware (handing it to TF-A through an SMC) and the modem images,
 * issues the DEVAPC, crypto engine and root-of-trust (lock state, vbmeta
