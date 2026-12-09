@@ -476,7 +476,7 @@ static int cros_boot(struct udevice *dev, struct bootflow *bflow)
 				map_to_sysmem(bflow->x86_setup),
 				bflow->cmdline);
 	} else {
-		ret = bootm_boot_start(map_to_sysmem(bflow->buf),
+		ret = bootm_boot_start(map_to_sysmem(bflow->buf), 0,
 				       bflow->cmdline);
 	}
 

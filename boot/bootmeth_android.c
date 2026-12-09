@@ -737,7 +737,7 @@ static int boot_android_normal(struct bootflow *bflow)
 	if (ret < 0)
 		return log_msg_ret("bootargs append", ret);
 
-	ret = bootm_boot_start(loadaddr, bflow->cmdline);
+	ret = bootm_boot_start(loadaddr, 0, bflow->cmdline);
 
 	return log_msg_ret("boot", ret);
 }

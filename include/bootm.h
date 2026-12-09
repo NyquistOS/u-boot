@@ -350,9 +350,11 @@ void zimage_dump(struct boot_params *base_ptr, bool show_cmdline);
  * bootm_boot_start() - Boot an image at the given address
  *
  * @addr: Image address
+ * @fdt_addr: Address of the devicetree to pass to the OS, or 0 to take it
+ *	from the image (or the environment) as bootm normally does
  * @cmdline: Command line to set
  */
-int bootm_boot_start(ulong addr, const char *cmdline);
+int bootm_boot_start(ulong addr, ulong fdt_addr, const char *cmdline);
 
 /**
  * bootm_final() - Announce and do cleanup before boot

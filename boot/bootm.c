@@ -1391,9 +1391,9 @@ int booti_run(struct bootm_info *bmi)
 	return boot_run(bmi, "booti", 0);
 }
 
-int bootm_boot_start(ulong addr, const char *cmdline)
+int bootm_boot_start(ulong addr, ulong fdt_addr, const char *cmdline)
 {
-	char addr_str[30];
+	char addr_str[30], fdt_str[30];
 	struct bootm_info bmi;
 	int states;
 	int ret;
@@ -1417,6 +1417,10 @@ int bootm_boot_start(ulong addr, const char *cmdline)
 	}
 	bootm_init(&bmi);
 	bmi.addr_img = addr_str;
+	if (fdt_addr) {
+		snprintf(fdt_str, sizeof(fdt_str), "%lx", fdt_addr);
+		bmi.conf_fdt = fdt_str;
+	}
 	bmi.cmd_name = "bootm";
 	ret = bootm_run_states(&bmi, states);
 
