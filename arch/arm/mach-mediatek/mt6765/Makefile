@@ -2,3 +2,4 @@
 
 obj-y += init.o
 obj-y += rgu.o
+obj-y += spm.o

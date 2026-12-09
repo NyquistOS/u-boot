@@ -120,6 +120,11 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
   TRNG interface; the MT6765 TRNG is only accessible from the secure world.
   Without it, U-Boot prints ``No RNG device`` and boots without a seed.
 
+* Right before the kernel is started, the SPM firmware is read from the
+  ``spmfw`` partition of the booted slot and handed to BL31, which needs it
+  for system suspend (SiP call ``MTK_SIP_KERNEL_SPM_ARGS``). The call is made
+  even without firmware, so that the OS cannot provide one later.
+
 The kernel must be gzip compressed, as on stock firmware. The load addresses
 in the boot image headers are ignored in favour of ``kernel_addr_r`` and
 ``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
@@ -166,8 +171,8 @@ reference, LK:
   ``armpll_ll_enable`` property of ``/apmixed`` and the SCP status, and
   reorders the MSDC0 pinctrl states depending on a GPIO strap,
 * verifies the DTBO image with MediaTek's image signature instead of AVB,
-* leaves the display panel lit, loads the SCP loader and firmware, the SPM
-  firmware (handing it to TF-A through an SMC) and the modem images,
+* leaves the display panel lit, loads the SCP loader and firmware and the
+  modem images,
 * issues the DEVAPC, crypto engine and root-of-trust (lock state, vbmeta
   digest) SMCs,
 * enters a 32-bit-built kernel image through the MediaTek SMC 0x82000115.
