@@ -844,6 +844,14 @@ static int on_bootargs(const char *name, const char *value, enum env_op op,
 	switch (op) {
 	case env_op_create:
 	case env_op_overwrite:
+		/*
+		 * bootargs is being set from the bootflow's own command line
+		 * (e.g. by bootm_boot_start()). It is already up to date, and
+		 * freeing it would leave the environment code with a dangling
+		 * pointer.
+		 */
+		if (value == bflow->cmdline)
+			return 0;
 		ret = bootflow_cmdline_set(bflow, value);
 		if (ret && ret != ENOENT)
 			return 1;
