@@ -1522,6 +1522,38 @@ static int bootflow_android_image_v4(struct unit_test_state *uts)
 }
 BOOTSTD_TEST(bootflow_android_image_v4, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
 
+/* Test the arguments that the Android bootmeth adds to the command line */
+static int bootflow_android_args(struct unit_test_state *uts)
+{
+	char cmd[30];
+
+	if (!IS_ENABLED(CONFIG_BOOTMETH_ANDROID))
+		return -EAGAIN;
+
+	/* Arguments already given in bootargs would not be added */
+	ut_assertok(env_set("bootargs", NULL));
+	ut_assertok(env_set("bootreason", "reboot,test"));
+	ut_assertok(scan_mmc_android_bootdev(uts, "mmc7"));
+	ut_assertok(env_set("bootreason", NULL));
+
+	snprintf(cmd, sizeof(cmd), "bootflow select %d",
+		 1 + IS_ENABLED(CONFIG_BOOTMETH_BLS));
+	ut_assertok(run_command(cmd, 0));
+	ut_assert_console_end();
+
+	ut_assertok(run_command("bootflow cmdline get androidboot.bootreason", 0));
+	ut_assert_nextline("reboot,test");
+	ut_assertok(run_command("bootflow cmdline get androidboot.boot_devices", 0));
+	ut_assert_nextline("mmc7");
+	ut_assert_console_end();
+
+	/* 'bootflow select' copied the command line to bootargs */
+	ut_assertok(env_set("bootargs", NULL));
+
+	return 0;
+}
+BOOTSTD_TEST(bootflow_android_args, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
+
 /* Test Android bootmeth with boot image version 2 */
 static int bootflow_android_image_v2(struct unit_test_state *uts)
 {

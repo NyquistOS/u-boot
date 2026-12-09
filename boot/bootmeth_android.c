@@ -331,6 +331,65 @@ static int configure_bootloader_version(struct bootflow *bflow)
 					PLAIN_VERSION, false);
 }
 
+/* Check whether the user already passes @arg in the "bootargs" variable */
+static bool android_bootargs_has(const char *arg)
+{
+	const char *bootargs = env_get("bootargs");
+	int pos;
+
+	return bootargs && cmdline_get_arg(bootargs, arg, &pos) >= 0;
+}
+
+static int configure_bootreason(struct bootflow *bflow)
+{
+	char *bootreason = env_get("bootreason");
+
+	if (!bootreason || android_bootargs_has("androidboot.bootreason"))
+		return log_msg_ret("bootreason", -ENOENT);
+
+	return bootflow_cmdline_set_arg(bflow, "androidboot.bootreason",
+					bootreason, false);
+}
+
+/*
+ * Android's init creates the /dev/block/by-name links for the devices listed
+ * in androidboot.boot_devices, given as paths of platform devices. Linux names
+ * those after their devicetree node, "<address>.<name>" or just "<name>" for a
+ * node without "reg", below the device of the parent bus; build that path for
+ * the controller of the boot device.
+ */
+static int configure_boot_devices(struct bootflow *bflow)
+{
+	char path[128] = "", tmp[128];
+	ofnode node;
+
+	if (android_bootargs_has("androidboot.boot_devices"))
+		return log_msg_ret("boot_devices", -EEXIST);
+
+	node = dev_ofnode(dev_get_parent(bflow->blk));
+	if (!ofnode_valid(node))
+		return log_msg_ret("node", -ENOENT);
+
+	for (; ofnode_valid(node) && !ofnode_equal(node, ofnode_root());
+	     node = ofnode_get_parent(node)) {
+		const char *name = ofnode_get_name(node);
+		int len = strchrnul(name, '@') - name;
+		fdt_addr_t addr = ofnode_get_addr(node);
+
+		if (addr != FDT_ADDR_T_NONE)
+			snprintf(tmp, sizeof(tmp), "%llx.%.*s%s%s",
+				 (unsigned long long)addr, len, name,
+				 *path ? "/" : "", path);
+		else
+			snprintf(tmp, sizeof(tmp), "%.*s%s%s", len, name,
+				 *path ? "/" : "", path);
+		strlcpy(path, tmp, sizeof(path));
+	}
+
+	return bootflow_cmdline_set_arg(bflow, "androidboot.boot_devices",
+					path, false);
+}
+
 static int android_read_bootflow(struct udevice *dev, struct bootflow *bflow)
 {
 	struct blk_desc *desc = dev_get_uclass_plat(bflow->blk);
@@ -442,6 +501,8 @@ static int android_read_bootflow(struct udevice *dev, struct bootflow *bflow)
 	 */
 	configure_serialno(bflow);
 	configure_bootloader_version(bflow);
+	configure_bootreason(bflow);
+	configure_boot_devices(bflow);
 
 	if (priv->boot_mode == ANDROID_BOOT_MODE_NORMAL && priv->slot) {
 		ret = bootflow_cmdline_set_arg(bflow, "androidboot.force_normal_boot",

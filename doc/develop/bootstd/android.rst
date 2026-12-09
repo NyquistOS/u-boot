@@ -30,6 +30,22 @@ from the ``misc`` partition. For details about slots, see
 `the AOSP documentation <https://source.android.com/docs/core/ota/ab#slots>`_.
 
 When both the *boot mode* and the *slot suffix* are known, the bootflow is created.
+Besides ``androidboot.slot_suffix``, the bootmeth adds these arguments for
+Android:
+
+``androidboot.serialno``
+    the ``serial#`` environment variable, if set
+``androidboot.bootloader``
+    the U-Boot version
+``androidboot.bootreason``
+    the ``bootreason`` environment variable, if set (boards fill it in from
+    their reset status, e.g. ``reboot,bootloader`` or ``watchdog``)
+``androidboot.boot_devices``
+    the path of the platform device holding the partitions, as Linux names it
+    from the devicetree, e.g. ``soc/11230000.mmc``; init creates the
+    ``/dev/block/by-name`` links from it
+
+The last two are not added if they are already given in ``bootargs``.
 
 When the bootflow is booted, the bootmeth reads the kernel, the boot arguments and
 the vendor ramdisk.
