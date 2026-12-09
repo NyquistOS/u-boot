@@ -1,0 +1,10 @@
+ZAQE P30
+M:	Iscle <albertiscle9@gmail.com>
+S:	Maintained
+F:	arch/arm/dts/mt6765*
+F:	arch/arm/mach-mediatek/mt6765/
+F:	board/mediatek/mt6765/
+F:	configs/mt6765_zaqe_p30_defconfig
+F:	doc/board/mediatek/mt6765_zaqe_p30.rst
+F:	drivers/clk/mediatek/clk-mt6765.c
+F:	drivers/pinctrl/mediatek/pinctrl-mt6765.c
