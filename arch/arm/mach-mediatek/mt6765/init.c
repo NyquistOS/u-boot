@@ -12,6 +12,7 @@
  * from it is copied before U-Boot starts loading images.
  */
 
+#include <dm.h>
 #include <fdt_support.h>
 #include <fdtdec.h>
 #include <init.h>
@@ -20,8 +21,10 @@
 #include <malloc.h>
 #include <memtop.h>
 #include <stdio.h>
+#include <video.h>
 #include <asm/global_data.h>
 #include <asm/system.h>
+#include <dm/uclass-internal.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
 #include <linux/libfdt.h>
@@ -34,6 +37,7 @@ DECLARE_GLOBAL_DATA_PTR;
 /*
  * Room needed below the relocation address: U-Boot itself, the malloc arena
  * and the board info, global data, devicetree and stack reserved below it.
+ * The frame buffers, reserved above U-Boot, come on top of this.
  */
 #define MT6765_RELOC_SIZE(mon_len)					\
 	(ALIGN((mon_len), SZ_1M) + CONFIG_SYS_MALLOC_LEN + SZ_16M)
@@ -122,10 +126,30 @@ int dram_init_banksize(void)
 	return 0;
 }
 
+/* Room the video devices bound so far will reserve for their frame buffers */
+static phys_size_t mt6765_video_size(void)
+{
+	struct video_uc_plat *plat;
+	phys_size_t size = 0;
+	struct udevice *dev;
+
+	if (!IS_ENABLED(CONFIG_VIDEO))
+		return 0;
+
+	for (uclass_find_first_device(UCLASS_VIDEO, &dev); dev;
+	     uclass_find_next_device(&dev)) {
+		plat = dev_get_uclass_plat(dev);
+		size += ALIGN(plat->size, plat->align ?: SZ_1M) +
+			(plat->align ?: SZ_1M);
+	}
+
+	return size;
+}
+
 phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
 {
 	const void *blob = mt6765_handoff_fdt();
-	phys_size_t size = MT6765_RELOC_SIZE(total_size);
+	phys_size_t size = MT6765_RELOC_SIZE(total_size) + mt6765_video_size();
 	phys_addr_t ram_top, base;
 
 	/* MSDC and MUSB DMA cannot reach above 4 GiB */
