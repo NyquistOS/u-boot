@@ -6,5 +6,6 @@ Mediatek
 .. toctree::
    :maxdepth: 2
 
+   mt6765_zaqe_p30
    mt7621
    mt8188-genio-evk

@@ -1,0 +1,151 @@
+.. SPDX-License-Identifier: GPL-2.0+
+
+ZAQE P30 (MediaTek MT6765)
+==========================
+
+The ZAQE P30 is a portable audio player built around the MediaTek MT6765
+(Helio P35) SoC, with 3 or 4 GiB of LPDDR4X and an eMMC. It runs Android
+with A/B slots (boot image header version 4 with ``vendor_boot`` and
+``init_boot``).
+
+Boot chain
+----------
+
+.. code-block:: none
+
+    BootROM -> MediaTek preloader (stock, AArch32)
+            -> TF-A BL31 (tee_a / tee_b partition)
+            -> U-Boot (lk_a / lk_b partition, AArch64 EL2)
+            -> Linux
+
+U-Boot replaces MediaTek's LK. The stock preloader loads it at 0x48000000 and
+TF-A BL31 enters it at EL2 with the MMU off. BL31 passes, in ``x0``, the
+address of a small devicetree holding
+
+* ``/memory``: the DRAM detected by the preloader (3 or 4 GiB),
+* ``/reserved-memory``: every region reserved by the preloader and BL31.
+
+U-Boot sizes DRAM from it, relocates itself below 4 GiB and clear of those
+regions, reserves them in LMB and copies them into the devicetree passed to
+the OS. If no such devicetree is found, the ``/memory`` node of the U-Boot
+devicetree (3 GiB) is used instead.
+
+Supported hardware
+------------------
+
+* Clocks (apmixedsys, topckgen, infracfg), pin controller and GPIOs
+* eMMC (MSDC0) in HS200 mode
+* USB 2.0 device mode (MUSB with T-PHY) for fastboot
+* TOPRGU watchdog, reset through PSCI
+* UART0 at 921600 baud
+* Play/Pause button (GPIO9)
+
+Not supported: the PMIC (MT6357, behind PWRAP), the SD card slot (MSDC1,
+whose supplies come from the PMIC), the display, the keypad (Previous / Next
+buttons) and the rotary encoder.
+
+Do not change the configuration of GPIO145 to GPIO147: they connect the PMIC
+wrapper (PWRAP_SPI0) to the PMIC, and the board no longer boots if they are
+reconfigured.
+
+Building
+--------
+
+.. code-block:: bash
+
+    export CROSS_COMPILE=aarch64-linux-gnu-
+    make mt6765_zaqe_p30_defconfig
+    make
+
+This produces ``u-boot-lk.img``: ``u-boot.bin`` behind the 512-byte MediaTek
+partition header that the preloader expects, built by binman with
+``mkimage -T mtk_image -a 0xffffffff -n "lk=1;lkname=lk"``. The load address
+in the header must be 0xffffffff: the preloader then loads the payload at its
+default address (0x48000000), while an explicit address in that area trips
+its overlap check.
+
+The preloader of this unit does not verify the ``lk`` image (secure boot is
+disabled in the efuses), so no certificate is appended. On a device with
+secure boot enabled the image would have to be signed like MediaTek's
+``lk-verified.img``.
+
+Flashing
+--------
+
+Write ``u-boot-lk.img`` to the ``lk_a`` and ``lk_b`` partitions (1 MiB each),
+or at least to the one of the active slot, for example from the stock LK's
+fastboot or with a MediaTek download tool.
+
+Booting
+-------
+
+U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
+
+* The ``misc`` partition is called ``para`` on this device
+  (``CONFIG_BCB_PART_NAME``). Its bootloader message selects normal boot,
+  recovery or fastboot mode.
+* The preloader already selects the slot and counts the boot attempts, so
+  U-Boot boots the slot with the highest priority without touching the retry
+  counters (``CONFIG_ANDROID_AB_TRIES_BY_PREV_STAGE``). This keeps the
+  bootloader and the OS on the same slot.
+* ``boot``, ``vendor_boot``, ``init_boot`` and ``dtbo`` of that slot are
+  loaded and verified with AVB. There is no storage for the lock state, so the
+  device is treated as unlocked (``androidboot.verifiedbootstate=orange``) and
+  verification errors are reported but not fatal. U-Boot does not add a delay
+  in the orange state.
+* The devicetree is taken from ``vendor_boot`` and the first entry of the DTBO
+  image is applied to it (see ``adtb_idx`` and ``adtbo_idx``). The
+  ``androidboot.*`` arguments are passed in the bootconfig section.
+
+The kernel must be gzip compressed, as on stock firmware. The load addresses
+in the boot image headers are ignored in favour of ``kernel_addr_r`` and
+``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
+future Trusty carveout.
+
+To enter fastboot mode, hold Play/Pause while powering on, or run
+``fastboot reboot bootloader``. The fastboot buffer is 256 MiB at
+0x58000000.
+
+The watchdog started by the preloader keeps running. U-Boot services it and
+leaves it running with a 15 second timeout when it starts the kernel (stock
+LK used 30 seconds), so the kernel must start servicing it within that time.
+
+What the MediaTek BSP kernel expects from LK
+--------------------------------------------
+
+U-Boot boots kernels that use upstream-style devicetrees. The MediaTek BSP
+6.6 kernel used by the stock firmware additionally depends on data and
+hardware state that LK provides and U-Boot deliberately does not. For
+reference, LK:
+
+* passes ``androidboot.boot_devices``, ``androidboot.serialno`` (read from
+  ``proinfo``), ``androidboot.bootreason``, ``androidboot.dtb_idx``,
+  ``root=/dev/ram`` and ``gpt=1``, and moves the vbmeta digest to
+  ``/firmware/android`` (with ``hardware = "mt6762"``),
+* adds ``/chosen`` properties: ``atag,boot`` (boot mode, read by the charger,
+  battery, MMC, RTC and modem drivers), ``atag,devinfo`` (efuse data for the
+  nvmem driver), ``atag,videolfb`` (the framebuffer left on by LK),
+  ``ccci,modem_info_v2``, the ``atag,fg_*`` and ``atag,shutdown_time`` fuel
+  gauge data, ``ram_console``, ``log_store``, ``mrdump,*`` and a random
+  ``kaslr-seed``,
+* rewrites ``/memory`` to span all of DRAM and adds one ``/reserved-memory``
+  node per preloader / LK reservation (framebuffer, SCP, SPM, modem, ...);
+  U-Boot covers this through the BL31 devicetree, but only for the
+  reservations the preloader and BL31 make,
+* fills in ``/soc/emicen``, ``/emimpu``, ``/dramc``, the
+  ``armpll_ll_enable`` property of ``/apmixed`` and the SCP status, and
+  reorders the MSDC0 pinctrl states depending on a GPIO strap,
+* selects the DTBO entry by board ID (GPIO163 / GPIO164) and verifies it with
+  MediaTek's image signature instead of AVB,
+* leaves the display panel lit, loads the SCP loader and firmware, the SPM
+  firmware (handing it to TF-A through an SMC) and the modem images,
+* issues the DEVAPC, crypto engine and root-of-trust (lock state, vbmeta
+  digest) SMCs,
+* enters a 32-bit-built kernel image through the MediaTek SMC 0x82000115.
+
+None of this is needed to boot a kernel with upstream drivers.
+
+Status
+------
+
+Nothing has been tested on hardware yet.
