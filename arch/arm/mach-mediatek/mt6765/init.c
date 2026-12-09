@@ -158,7 +158,7 @@ int arch_misc_init(void)
 	phys_addr_t addr;
 	u64 base, size;
 
-	mt6765_read_reset_status();
+	mt6765_read_reset_status(blob);
 
 	if (!blob)
 		return 0;

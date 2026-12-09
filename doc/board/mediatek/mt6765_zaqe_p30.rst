@@ -103,12 +103,16 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
 
 * ``reboot bootloader`` and ``reboot recovery`` from Linux are honoured: the
   reboot mode that Linux leaves in the TOPRGU is read and cleared at start-up
-  (``reboot_mode`` variable). Recovery is entered by writing
+  (``reboot_mode`` variable). So is a recovery or fastboot boot mode chosen
+  by the preloader (``mediatek,boot-mode`` in the BL31 devicetree), for
+  example after an A/B rollback. Recovery is entered by writing
   ``boot-recovery`` to the bootloader message, as Android itself does.
 * The kernel gets ``androidboot.serialno`` (from the ``proinfo`` partition
   like stock LK, or from the eMMC CID if that holds none; the same number is
   the USB serial number), ``androidboot.bootreason`` (from the TOPRGU reset
-  status: ``cold``, ``reboot``, ``reboot,<mode>``, ``watchdog`` or ``hard``),
+  status: ``reboot``, ``reboot,<mode>``, ``watchdog`` or ``hard``; for a
+  cold boot, ``cold,powerkey``, ``cold,charger`` or ``cold,rtc`` from the
+  preloader's ``mediatek,boot-reason``, or ``cold``),
   ``androidboot.boot_devices=soc/11230000.mmc`` and the
   ``androidboot.vbmeta.*`` and ``androidboot.verifiedbootstate`` arguments
   from AVB.
