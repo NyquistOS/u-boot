@@ -105,7 +105,12 @@ future Trusty carveout.
 
 To enter fastboot mode, hold Play/Pause while powering on, or run
 ``fastboot reboot bootloader``. The fastboot buffer is 256 MiB at
-0x58000000.
+0x58000000. AVB uses a separate 16 MiB bounce buffer at 0x68000000: it must
+not overlap ``loadaddr``, where the boot image is preloaded before it is
+verified. The preloader and BL31 decide at run time where some of their
+reservations go, so the fastboot and AVB buffers and every image load are
+checked against the reserved regions in LMB; U-Boot refuses to use a buffer
+that overlaps one rather than overwrite it.
 
 The watchdog started by the preloader keeps running. U-Boot services it with
 a 15 second timeout and, right before it starts the kernel, restarts it with
