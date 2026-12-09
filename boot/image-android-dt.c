@@ -72,6 +72,42 @@ bool android_dt_get_fdt_by_index(ulong hdr_addr, u32 index, ulong *addr,
 	return true;
 }
 
+/**
+ * android_dt_get_index_by_id() - Find the first FDT with the given id
+ *
+ * @hdr_addr: Start address of DT image
+ * @id: Value of the id field of the wanted entry
+ * @index: Returns the index of that entry
+ * Return: true if an entry was found, false otherwise
+ */
+bool android_dt_get_index_by_id(ulong hdr_addr, u32 id, u32 *index)
+{
+	const struct dt_table_header *hdr;
+	const struct dt_table_entry *e;
+	u32 entry_count, entries_offset, entry_size;
+	u32 i, e_id;
+
+	hdr = map_sysmem(hdr_addr, sizeof(*hdr));
+	entry_count = fdt32_to_cpu(hdr->dt_entry_count);
+	entries_offset = fdt32_to_cpu(hdr->dt_entries_offset);
+	entry_size = fdt32_to_cpu(hdr->dt_entry_size);
+	unmap_sysmem(hdr);
+
+	for (i = 0; i < entry_count; i++) {
+		e = map_sysmem(hdr_addr + entries_offset + i * entry_size,
+			       sizeof(*e));
+		e_id = fdt32_to_cpu(e->id);
+		unmap_sysmem(e);
+
+		if (e_id == id) {
+			*index = i;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 #if !defined(CONFIG_XPL_BUILD)
 static void android_dt_print_fdt_info(const struct fdt_header *fdt)
 {
