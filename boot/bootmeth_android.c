@@ -23,6 +23,7 @@
 #include <fdt_support.h>
 #include <image.h>
 #include <image-android-dt.h>
+#include <lmb.h>
 #include <malloc.h>
 #include <mapmem.h>
 #include <part.h>
@@ -528,6 +529,13 @@ static int read_slotted_partition(struct blk_desc *desc, const char *const name,
 	 */
 	if (num_blks > partition.size)
 		return log_msg_ret("image larger than partition", -EFBIG);
+
+	if (CONFIG_IS_ENABLED(LMB) &&
+	    lmb_read_check(addr, (phys_size_t)num_blks * desc->blksz)) {
+		log_err("%s: load address %#lx overlaps reserved memory\n",
+			partname, addr);
+		return log_msg_ret("lmb", -EFAULT);
+	}
 
 	n = blk_dread(desc, partition.start, num_blks, map_sysmem(addr, 0));
 	if (n < num_blks)
