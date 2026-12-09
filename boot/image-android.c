@@ -612,7 +612,11 @@ static long android_image_set_bootconfig(const void *hdr,
 		len = strlen(bootargs);
 		src = bootargs;
 
-		params = malloc(len + 1);
+		/*
+		 * If every argument goes to bootconfig, params needs room for
+		 * them, a newline after each one and the NUL
+		 */
+		params = malloc(len + 2);
 		new_bootargs = malloc(len + 1);
 		if (!params || !new_bootargs) {
 			free(params);
