@@ -33,25 +33,33 @@
 #define RDMA_FIFO_PSEUDO_SIZE			GENMASK(27, 16)
 #define RDMA_OUTPUT_VALID_FIFO_THRESHOLD	GENMASK(11, 0)
 
+#define DISP_REG_RDMA_SHADOW_UPDATE	0x0bc
+#define RDMA_BYPASS_SHADOW			BIT(1)
+
 /* the FIFO registers count in 16-byte words */
 #define RDMA_FIFO_WORD(bytes)		((bytes) / 16)
 
 /**
  * struct mtk_disp_rdma_data - per-SoC rdma data
  * @fifo_size: default FIFO size, in bytes
+ * @bypass_shadow: the shadow registers must be bypassed for the settings to
+ *		   take effect
  */
 struct mtk_disp_rdma_data {
 	u32 fifo_size;
+	bool bypass_shadow;
 };
 
 /**
  * struct mtk_disp_rdma_priv - private data of an rdma
  * @comp: common component state, must be the first member
+ * @data: per-SoC data
  * @fifo_size: FIFO size, in bytes, from "mediatek,rdma-fifo-size" or the
  *	       per-SoC default
  */
 struct mtk_disp_rdma_priv {
 	struct mtk_disp_comp_priv comp;
+	const struct mtk_disp_rdma_data *data;
 	u32 fifo_size;
 };
 
@@ -59,6 +67,11 @@ void mtk_rdma_config(struct udevice *dev, const struct display_timing *timing)
 {
 	struct mtk_disp_rdma_priv *rdma = dev_get_priv(dev);
 	u32 threshold = rdma->fifo_size * 7 / 10;
+
+	/* there is no mutex-driven shadow update to apply the settings */
+	if (rdma->data->bypass_shadow)
+		mtk_disp_comp_update(dev, DISP_REG_RDMA_SHADOW_UPDATE,
+				     RDMA_BYPASS_SHADOW, RDMA_BYPASS_SHADOW);
 
 	mtk_disp_comp_update(dev, DISP_REG_RDMA_SIZE_CON_0,
 			     FIELD_PREP(RDMA_SIZE_CON_0_WIDTH, timing->hactive.typ),
@@ -96,6 +109,8 @@ static int mtk_disp_rdma_probe(struct udevice *dev)
 	if (!data)
 		return -EINVAL;
 
+	rdma->data = data;
+
 	ret = mtk_disp_comp_probe(dev);
 	if (ret)
 		return ret;
@@ -125,6 +140,11 @@ static int mtk_disp_rdma_probe(struct udevice *dev)
 	return 0;
 }
 
+static const struct mtk_disp_rdma_data mt6765_rdma_driver_data = {
+	.fifo_size = 6 * SZ_1K,
+	.bypass_shadow = true,
+};
+
 static const struct mtk_disp_rdma_data mt8183_rdma_driver_data = {
 	.fifo_size = 5 * SZ_1K,
 };
@@ -134,6 +154,10 @@ static const struct mtk_disp_rdma_data mt8195_rdma_driver_data = {
 };
 
 static const struct udevice_id mtk_disp_rdma_ids[] = {
+	{
+		.compatible = "mediatek,mt6765-disp-rdma",
+		.data = (ulong)&mt6765_rdma_driver_data,
+	},
 	{
 		.compatible = "mediatek,mt8183-disp-rdma",
 		.data = (ulong)&mt8183_rdma_driver_data,
