@@ -19,6 +19,8 @@ enum bcb_field {
 
 #if IS_ENABLED(CONFIG_CMD_BCB)
 
+#define BCB_PART_NAME	CONFIG_BCB_PART_NAME
+
 int bcb_find_partition_and_load(const char *iface,
 				int devnum, char *partp);
 int bcb_load(struct blk_desc *block_description,
@@ -40,6 +42,8 @@ void bcb_reset(void);
 #else
 
 #include <linux/errno.h>
+
+#define BCB_PART_NAME	"misc"
 
 static inline int bcb_load(struct blk_desc *block_description,
 			   struct disk_partition *disk_partition)

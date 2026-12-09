@@ -122,7 +122,7 @@ int __weak fastboot_set_reboot_flag(enum fastboot_reboot_reason reason)
 	if (reason >= FASTBOOT_REBOOT_REASONS_COUNT)
 		return -EINVAL;
 
-	ret = bcb_find_partition_and_load(bcb_iface, device, "misc");
+	ret = bcb_find_partition_and_load(bcb_iface, device, BCB_PART_NAME);
 	if (ret)
 		goto out;
 

@@ -12,7 +12,8 @@ Because multiple partitions are required, this bootmeth only operates on whole m
 devices which have a valid partition table.
 
 When invoked on a bootdev, this bootmeth searches for the ``misc`` partition in order
-to read the *boot mode*, which can be one of following:
+to read the *boot mode*, which can be one of following (on devices where the
+partition has another name, set ``CONFIG_BCB_PART_NAME`` accordingly):
 
 Normal
   Boot the regular Android Operating System.

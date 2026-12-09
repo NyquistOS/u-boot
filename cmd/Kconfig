@@ -1159,6 +1159,17 @@ config CMD_BCB
 	    https://android.googlesource.com/platform/bootable/recovery
 	  - Inspect/dump the contents of the BCB fields
 
+config BCB_PART_NAME
+	string "Name of the partition holding the BCB"
+	depends on CMD_BCB
+	default "misc"
+	help
+	  Name of the partition U-Boot reads and writes the Bootloader Control
+	  Block in, for example when booting Android or when fastboot reboots
+	  into the bootloader or recovery. On A/B devices it also holds the
+	  slot metadata. Android calls it "misc", but on some devices the
+	  partition has another name, such as "para" on MediaTek devices.
+
 config CMD_BIND
 	bool "bind/unbind - Bind or unbind a device to/from a driver"
 	depends on DM

@@ -27,7 +27,6 @@
 #include "bootmeth_android.h"
 
 #define BCB_FIELD_COMMAND_SZ 32
-#define BCB_PART_NAME "misc"
 #define BOOT_PART_NAME "boot"
 #define VENDOR_BOOT_PART_NAME "vendor_boot"
 #define SLOT_LEN 2
