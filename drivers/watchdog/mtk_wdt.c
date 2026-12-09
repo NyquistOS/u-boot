@@ -30,6 +30,7 @@
 
 #define WDT_LENGTH_KEY			0x8
 #define WDT_LENGTH_TIMEOUT(n)		((n) << 5)
+#define MTK_WDT_MAX_TIMEOUT_MS		31984
 
 #define WDT_RESTART_KEY			0x1971
 #define WDT_SWRST_KEY			0x1209
@@ -85,15 +86,15 @@ static void mtk_wdt_set_timeout(struct udevice *dev, u64 timeout_ms)
 	 * We want the ceiling after dividing timeout_ms by 15.625 ms
 	 * We add 15624 prior to the divide to implement the ceiling
 	 * We prevent over-flow by clamping the timeout_ms value here
-	 *  as the maximum WDT_LENGTH counts is 1023 -> 15.984375 sec
+	 *  as the maximum WDT_LENGTH counts is 2047 -> 31.984375 sec
 	 * We also enforce a minimum of 1 count
 	 * Many watchdog peripherals have a self-imposed count of 1
 	 *  that is added to the register counts.
 	 *  The MediaTek docs lack details to know if this is the case here.
 	 *  So we enforce a minimum of 1 to guarantee operation.
 	 */
-	if (timeout_ms > 15984)
-		timeout_ms = 15984;
+	if (timeout_ms > MTK_WDT_MAX_TIMEOUT_MS)
+		timeout_ms = MTK_WDT_MAX_TIMEOUT_MS;
 
 	timeout_us = timeout_ms * 1000;
 	timeout_cc = (15624 + timeout_us) / 15625;
@@ -122,10 +123,13 @@ static int mtk_wdt_start(struct udevice *dev, u64 timeout_ms, ulong flags)
 static int mtk_wdt_probe(struct udevice *dev)
 {
 	struct mtk_wdt_priv *priv = dev_get_priv(dev);
+	struct wdt_uc_plat *plat = dev_get_uclass_plat(dev);
 
 	priv->base = dev_read_addr_ptr(dev);
 	if (!priv->base)
 		return -ENOENT;
+
+	plat->max_timeout_ms = MTK_WDT_MAX_TIMEOUT_MS;
 
 	/* Clear status */
 	clrsetbits_le32(priv->base + MTK_WDT_MODE,
