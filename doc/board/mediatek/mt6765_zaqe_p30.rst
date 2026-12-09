@@ -52,11 +52,33 @@ reconfigured.
 Building
 --------
 
+U-Boot needs GCC 10 or newer, or clang. With a GNU cross toolchain:
+
 .. code-block:: bash
 
     export CROSS_COMPILE=aarch64-linux-gnu-
     make mt6765_zaqe_p30_defconfig
     make
+
+The GCC 9.2 bundled with MediaTek's Android tree is too old, but its clang
+works without any GNU tools (see :doc:`../../build/clang`):
+
+.. code-block:: bash
+
+    export PATH=<android>/prebuilts/clang/host/linux-x86/clang-<version>/bin:$PATH
+    make LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- mt6765_zaqe_p30_defconfig
+    make LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
+
+The host tools need the usual build dependencies (see
+:doc:`../../build/gcc`). Without ``swig``, ``NO_PYTHON=1`` uses an installed
+pylibfdt instead of building it. Without the OpenSSL engine header
+(``openssl/engine.h``, a separate package on some distributions), disable
+signing support in the host tools before building:
+
+.. code-block:: bash
+
+    scripts/config -d TOOLS_LIBCRYPTO -d TOOLS_KWBIMAGE
+    make LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
 This produces ``u-boot-lk.img``: ``u-boot.bin`` behind the 512-byte MediaTek
 partition header that the preloader expects, built by binman with
