@@ -14,6 +14,7 @@
 #include <dm/device_compat.h>
 #include <dm/lists.h>
 #include <dm/root.h>
+#include <generic-phy.h>
 #include <linux/delay.h>
 #include <linux/printk.h>
 #include <linux/usb/musb.h>
@@ -31,9 +32,8 @@ struct mtk_musb_config {
 
 struct mtk_musb_glue {
 	struct musb_host_data mdata;
-	struct clk usbpllclk;
-	struct clk usbmcuclk;
-	struct clk usbclk;
+	struct clk_bulk clks;
+	struct phy phy;
 	struct mtk_musb_config *cfg;
 	struct device dev;
 };
@@ -214,7 +214,14 @@ static int mtk_musb_enable(struct musb *musb)
 	if (enabled)
 		return 0;
 
-	mt_usb_phy_recover();
+	if (generic_phy_valid(&glue->phy)) {
+		int ret = generic_phy_power_on(&glue->phy);
+
+		if (ret)
+			return ret;
+	} else {
+		mt_usb_phy_recover();
+	}
 
 	enabled = true;
 
@@ -224,14 +231,16 @@ static int mtk_musb_enable(struct musb *musb)
 static void mtk_musb_disable(struct musb *musb)
 {
 	struct mtk_musb_glue *glue = to_mtk_musb_glue(musb->controller);
-	int ret;
 
 	DBG_I("%s():\n", __func__);
 
 	if (!enabled)
 		return;
 
-	mt_usb_phy_savecurrent();
+	if (generic_phy_valid(&glue->phy))
+		generic_phy_power_off(&glue->phy);
+	else
+		mt_usb_phy_savecurrent();
 
 	enabled = false;
 }
@@ -243,19 +252,9 @@ static int mtk_musb_init(struct musb *musb)
 
 	DBG_I("%s():\n", __func__);
 
-	ret = clk_enable(&glue->usbpllclk);
+	ret = clk_enable_bulk(&glue->clks);
 	if (ret) {
-		dev_err(musb->controller, "failed to enable usbpll clock\n");
-		return ret;
-	}
-	ret = clk_enable(&glue->usbmcuclk);
-	if (ret) {
-		dev_err(musb->controller, "failed to enable usbmcu clock\n");
-		return ret;
-	}
-	ret = clk_enable(&glue->usbclk);
-	if (ret) {
-		dev_err(musb->controller, "failed to enable usb clock\n");
+		dev_err(musb->controller, "failed to enable clocks\n");
 		return ret;
 	}
 
@@ -268,9 +267,7 @@ static int mtk_musb_exit(struct musb *musb)
 {
 	struct mtk_musb_glue *glue = to_mtk_musb_glue(musb->controller);
 
-	clk_disable(&glue->usbclk);
-	clk_disable(&glue->usbmcuclk);
-	clk_disable(&glue->usbpllclk);
+	clk_disable_bulk(&glue->clks);
 
 	return 0;
 }
@@ -333,20 +330,30 @@ static int musb_usb_probe(struct udevice *dev)
 	if (!glue->cfg)
 		return -EINVAL;
 
-	ret = clk_get_by_name(dev, "usbpll", &glue->usbpllclk);
+	ret = clk_get_bulk(dev, &glue->clks);
 	if (ret) {
-		dev_err(dev, "failed to get usbpll clock\n");
+		dev_err(dev, "failed to get clocks\n");
 		return ret;
 	}
-	ret = clk_get_by_name(dev, "usbmcu", &glue->usbmcuclk);
-	if (ret) {
-		dev_err(dev, "failed to get usbmcu clock\n");
+
+	/* Older devicetrees lack the PHY, which is then programmed here */
+	ret = generic_phy_get_by_index(dev, 0, &glue->phy);
+	if (ret && ret != -ENOENT) {
+		dev_err(dev, "failed to get PHY\n");
 		return ret;
 	}
-	ret = clk_get_by_name(dev, "usb", &glue->usbclk);
-	if (ret) {
-		dev_err(dev, "failed to get usb clock\n");
-		return ret;
+
+	if (generic_phy_valid(&glue->phy)) {
+		ret = generic_phy_init(&glue->phy);
+		if (ret)
+			return ret;
+
+		ret = generic_phy_set_mode(&glue->phy,
+					   IS_ENABLED(CONFIG_USB_MUSB_HOST) ?
+					   PHY_MODE_USB_HOST :
+					   PHY_MODE_USB_DEVICE, 0);
+		if (ret)
+			return ret;
 	}
 
 	memset(&pdata, 0, sizeof(pdata));
@@ -374,7 +381,8 @@ static int musb_usb_probe(struct udevice *dev)
 	printf("MTK MUSB OTG (Peripheral)\n");
 #endif
 
-	mt_usb_phy_poweron();
+	if (!generic_phy_valid(&glue->phy))
+		mt_usb_phy_poweron();
 
 	return ret;
 }
@@ -387,6 +395,9 @@ static int musb_usb_remove(struct udevice *dev)
 	musb_stop(host->host);
 	free(host->host);
 	host->host = NULL;
+
+	if (generic_phy_valid(&glue->phy))
+		generic_phy_exit(&glue->phy);
 
 	return 0;
 }
