@@ -23,6 +23,7 @@
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/printk.h>
+#include <power/regulator.h>
 
 /* MSDC_CFG */
 #define MSDC_CFG_HS400_CK_MODE_EXT	BIT(22)
@@ -363,6 +364,7 @@ struct msdc_host {
 	/* whether to use gpio detection or built-in hw detection */
 	bool builtin_cd;
 	bool cd_active_high;
+	enum mmc_voltage signal_voltage;
 
 	/* card detection / write protection GPIOs */
 #if CONFIG_IS_ENABLED(DM_GPIO)
@@ -1041,12 +1043,52 @@ static void msdc_set_mclk(struct udevice *dev,
 	dev_dbg(dev, "sclk: %d, timing: %d\n", host->sclk, timing);
 }
 
+static int msdc_set_signal_voltage(struct msdc_host *host, struct mmc *mmc)
+{
+#if CONFIG_IS_ENABLED(MMC_IO_VOLTAGE) && CONFIG_IS_ENABLED(DM_REGULATOR)
+	int uv, ret;
+
+	if (!mmc->vqmmc_supply || host->signal_voltage == mmc->signal_voltage)
+		return 0;
+
+	switch (mmc->signal_voltage) {
+	case MMC_SIGNAL_VOLTAGE_330:
+		uv = 3300000;
+		break;
+	case MMC_SIGNAL_VOLTAGE_180:
+		uv = 1800000;
+		break;
+	case MMC_SIGNAL_VOLTAGE_000:
+		return 0;
+	default:
+		return -EINVAL;
+	}
+
+	ret = regulator_set_value(mmc->vqmmc_supply, uv);
+	if (ret)
+		return ret;
+
+	ret = regulator_set_enable_if_allowed(mmc->vqmmc_supply, true);
+	if (ret)
+		return ret;
+
+	host->signal_voltage = mmc->signal_voltage;
+#endif
+
+	return 0;
+}
+
 static int msdc_ops_set_ios(struct udevice *dev)
 {
 	struct msdc_plat *plat = dev_get_plat(dev);
 	struct msdc_host *host = dev_get_priv(dev);
 	struct mmc *mmc = &plat->mmc;
 	uint clock = mmc->clock;
+	int ret;
+
+	ret = msdc_set_signal_voltage(host, mmc);
+	if (ret)
+		return ret;
 
 	msdc_set_buswidth(host, mmc->bus_width);
 
