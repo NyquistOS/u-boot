@@ -6,6 +6,10 @@
  * Written by Simon Glass <sjg@chromium.org>
  */
 
+#include <android_ab.h>
+#include <android_bootloader_message.h>
+#include <bcb.h>
+#include <blk.h>
 #include <bootdev.h>
 #include <bootflow.h>
 #include <bootmeth.h>
@@ -18,7 +22,11 @@
 #include <efi_variable.h>
 #include <env.h>
 #include <expo.h>
+#include <image.h>
 #include <mapmem.h>
+#include <memalign.h>
+#include <part.h>
+#include <u-boot/crc.h>
 #ifdef CONFIG_SANDBOX
 #include <asm/test.h>
 #include <sandbox_host.h>
@@ -1553,6 +1561,319 @@ static int bootflow_android_args(struct unit_test_state *uts)
 	return 0;
 }
 BOOTSTD_TEST(bootflow_android_args, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
+
+/**
+ * android_get_misc() - Get the partition of mmc7 holding the BCB
+ *
+ * @uts: Unit test state
+ * @descp: Returns the block device
+ * @part: Returns the partition
+ * Returns 0 on success, -ve on failure
+ */
+static int android_get_misc(struct unit_test_state *uts,
+			    struct blk_desc **descp, struct disk_partition *part)
+{
+	ut_asserteq(7, blk_get_device_by_str("mmc", "7", descp));
+	ut_assert(part_get_info_by_name(*descp, BCB_PART_NAME, part) > 0);
+
+	return 0;
+}
+
+/**
+ * android_write_ab() - Write the A/B metadata of mmc7
+ *
+ * @uts: Unit test state
+ * @slot_a: Metadata of slot a
+ * @slot_b: Metadata of slot b
+ * Returns 0 on success, -ve on failure
+ */
+static int android_write_ab(struct unit_test_state *uts,
+			    const struct slot_metadata *slot_a,
+			    const struct slot_metadata *slot_b)
+{
+	ALLOC_CACHE_ALIGN_BUFFER(u8, buf, 512);
+	struct bootloader_control *abc = (void *)buf;
+	struct disk_partition part;
+	struct blk_desc *desc;
+	ulong offset;
+
+	ut_assertok(android_get_misc(uts, &desc, &part));
+	memset(buf, '\0', 512);
+	memcpy(abc->slot_suffix, "_a", 3);
+	abc->magic = BOOT_CTRL_MAGIC;
+	abc->version = BOOT_CTRL_VERSION;
+	abc->nb_slot = 2;
+	abc->slot_info[0] = *slot_a;
+	abc->slot_info[1] = *slot_b;
+	abc->crc32_le = crc32(0, (void *)abc,
+			      offsetof(struct bootloader_control, crc32_le));
+	offset = offsetof(struct bootloader_message_ab, slot_suffix);
+	ut_asserteq(1, blk_dwrite(desc, part.start + offset / desc->blksz, 1,
+				  buf));
+
+	return 0;
+}
+
+/**
+ * android_reset_ab() - Make slot a of mmc7 the one to boot
+ *
+ * Slot b of mmc7 holds no images.
+ *
+ * @uts: Unit test state
+ * Returns 0 on success, -ve on failure
+ */
+static int android_reset_ab(struct unit_test_state *uts)
+{
+	const struct slot_metadata slot_a = {
+		.priority = 15,
+		.tries_remaining = 7,
+	};
+	const struct slot_metadata slot_b = {
+		.priority = 14,
+		.tries_remaining = 7,
+	};
+
+	return android_write_ab(uts, &slot_a, &slot_b);
+}
+
+/**
+ * android_read_ab() - Read the slot metadata of mmc7
+ *
+ * @uts: Unit test state
+ * @slots: Returns the metadata of slot a and b
+ * Returns 0 on success, -ve on failure
+ */
+static int android_read_ab(struct unit_test_state *uts,
+			   struct slot_metadata slots[2])
+{
+	ALLOC_CACHE_ALIGN_BUFFER(u8, buf, 512);
+	struct bootloader_control *abc = (void *)buf;
+	struct disk_partition part;
+	struct blk_desc *desc;
+	ulong offset;
+
+	ut_assertok(android_get_misc(uts, &desc, &part));
+	offset = offsetof(struct bootloader_message_ab, slot_suffix);
+	ut_asserteq(1, blk_dread(desc, part.start + offset / desc->blksz, 1,
+				 buf));
+	ut_asserteq(BOOT_CTRL_MAGIC, abc->magic);
+	memcpy(slots, abc->slot_info, 2 * sizeof(*slots));
+
+	return 0;
+}
+
+/**
+ * android_select_mmc7() - Select the Android bootflow of mmc7
+ *
+ * @uts: Unit test state
+ * Returns 0 on success, -ve on failure
+ */
+static int android_select_mmc7(struct unit_test_state *uts)
+{
+	struct bootstd_priv *std;
+	const char **old_order;
+	char cmd[30];
+
+	ut_assertok(env_set("bootargs", NULL));
+	ut_assertok(env_set_hex("loadaddr", 0x3000000));
+	ut_assertok(env_set_hex("vendor_boot_comp_addr_r", 0x3400000));
+	ut_assertok(env_set_hex("init_boot_addr_r", 0x3800000));
+	ut_assertok(env_set_hex("dtbo_addr_r", 0x3c00000));
+
+	ut_assertok(prep_mmc_bootdev(uts, "mmc7", true, &old_order));
+	ut_assertok(run_command("bootflow scan", 0));
+	ut_assertok(bootstd_get_priv(&std));
+	std->bootdev_order = old_order;
+
+	snprintf(cmd, sizeof(cmd), "bootflow select %d",
+		 1 + IS_ENABLED(CONFIG_BOOTMETH_BLS));
+	ut_assertok(run_command(cmd, 0));
+	console_record_reset_enable();
+
+	return 0;
+}
+
+/**
+ * android_boot() - Boot the selected Android bootflow in sandbox
+ *
+ * Sandbox does not jump to the OS, so the bootm images are left as they
+ * were handed to it.
+ *
+ * @uts: Unit test state
+ * Returns 0 on success, -ve on failure
+ */
+static int android_boot(struct unit_test_state *uts)
+{
+	run_command("bootflow boot", 0);
+	ut_assert_skip_to_line("sandbox: continuing, as we cannot run Linux");
+	console_record_reset_enable();
+
+	/* Booting took a try off slot a, keep it ahead of slot b */
+	ut_assertok(android_reset_ab(uts));
+
+	return 0;
+}
+
+/**
+ * check_android_fdt() - Check the devicetree handed to the OS
+ *
+ * @uts: Unit test state
+ * @entry: DTBO entry that should have been applied to it
+ * Returns 0 on success, -ve on failure
+ */
+static int check_android_fdt(struct unit_test_state *uts, u32 entry)
+{
+	const fdt32_t *val;
+	const char *rd, *pos;
+	char arg[30];
+	int len;
+
+	/* bootm must use the devicetree built by the bootmeth */
+	ut_assertnonnull(images.ft_addr);
+	ut_asserteq_str("x1", fdt_getprop(images.ft_addr, 0, "model", NULL));
+	val = fdt_getprop(images.ft_addr, 0, "dtbo-entry", &len);
+	ut_assertnonnull(val);
+	ut_asserteq(sizeof(*val), len);
+	ut_asserteq(entry, fdt32_to_cpu(*val));
+
+	/* Android arguments go to the bootconfig at the end of the ramdisk */
+	snprintf(arg, sizeof(arg), "androidboot.dtbo_idx=%u\n", entry);
+	ut_assert(images.rd_end > images.rd_start);
+	rd = map_sysmem(images.rd_start, images.rd_end - images.rd_start);
+	for (pos = rd; pos + strlen(arg) <= rd + images.rd_end - images.rd_start;
+	     pos++) {
+		if (!memcmp(pos, arg, strlen(arg)))
+			break;
+	}
+	ut_assert(pos + strlen(arg) <= rd + images.rd_end - images.rd_start);
+
+	return 0;
+}
+
+/* Test booting Android with init_boot and dtbo partitions */
+static int bootflow_android_boot(struct unit_test_state *uts)
+{
+	static const char ramdisk[] = "init_boot ramdisk";
+	ulong rd_size;
+
+	if (!IS_ENABLED(CONFIG_BOOTMETH_ANDROID) ||
+	    !IS_ENABLED(CONFIG_OF_LIBFDT_OVERLAY))
+		return -EAGAIN;
+
+	ut_assertok(android_select_mmc7(uts));
+	ut_assertok(android_boot(uts));
+
+	/* The generic ramdisk comes from init_boot, after the vendor one */
+	rd_size = images.rd_end - images.rd_start;
+	ut_assert(rd_size >= 16 + sizeof(ramdisk) - 1);
+	ut_asserteq_mem(ramdisk, map_sysmem(images.rd_start + 16,
+					    sizeof(ramdisk) - 1),
+			sizeof(ramdisk) - 1);
+
+	/* The first DTBO entry is applied by default */
+	ut_assertok(check_android_fdt(uts, 0));
+
+	/* Select the entry by its id */
+	ut_assertok(env_set("adtbo_id", "20"));
+	ut_assertok(android_select_mmc7(uts));
+	ut_assertok(android_boot(uts));
+	ut_assertok(check_android_fdt(uts, 1));
+
+	/* Fall back to adtbo_idx if no entry has the id */
+	ut_assertok(env_set("adtbo_id", "30"));
+	ut_assertok(env_set("adtbo_idx", "1"));
+	ut_assertok(android_select_mmc7(uts));
+	ut_assertok(android_boot(uts));
+	ut_assertok(check_android_fdt(uts, 1));
+
+	ut_assertok(env_set("adtbo_id", NULL));
+	ut_assertok(env_set("adtbo_idx", NULL));
+	ut_assertok(env_set("bootargs", NULL));
+
+	return 0;
+}
+BOOTSTD_TEST(bootflow_android_boot, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
+
+/* Test the A/B slot selection */
+static int bootflow_android_ab(struct unit_test_state *uts)
+{
+	bool prev_stage = IS_ENABLED(CONFIG_ANDROID_AB_TRIES_BY_PREV_STAGE);
+	struct slot_metadata slot_a = {}, slot_b = {}, slots[2];
+	struct disk_partition part;
+	struct blk_desc *desc;
+
+	if (!IS_ENABLED(CONFIG_BOOTMETH_ANDROID))
+		return -EAGAIN;
+
+	/* Bind mmc7 */
+	ut_assertok(scan_mmc_android_bootdev(uts, "mmc7"));
+	ut_assertok(android_get_misc(uts, &desc, &part));
+
+	/*
+	 * The earlier stage has taken the last try of slot a: it still boots
+	 * slot a, while U-Boot alone would fall back to slot b
+	 */
+	slot_a.priority = 15;
+	slot_b.priority = 14;
+	slot_b.tries_remaining = 7;
+	ut_assertok(android_write_ab(uts, &slot_a, &slot_b));
+	ut_asserteq(prev_stage ? 0 : 1, ab_select_slot(desc, &part, true));
+	ut_assertok(android_read_ab(uts, slots));
+	ut_asserteq(0, slots[0].tries_remaining);
+	ut_asserteq(15, slots[0].priority);
+	ut_asserteq(prev_stage ? 7 : 6, slots[1].tries_remaining);
+
+	/* Of two slots with the same priority, the first one is booted */
+	slot_a.tries_remaining = 3;
+	slot_b.priority = 15;
+	slot_b.tries_remaining = 0;
+	slot_b.successful_boot = 1;
+	ut_assertok(android_write_ab(uts, &slot_a, &slot_b));
+	ut_asserteq(prev_stage ? 0 : 1, ab_select_slot(desc, &part, true));
+	ut_assertok(android_read_ab(uts, slots));
+	ut_asserteq(3, slots[0].tries_remaining);
+
+	/* A slot with priority 0 is never booted */
+	slot_a.priority = 0;
+	slot_a.tries_remaining = 7;
+	ut_assertok(android_write_ab(uts, &slot_a, &slot_b));
+	ut_asserteq(1, ab_select_slot(desc, &part, true));
+
+	ut_assertok(android_reset_ab(uts));
+
+	return 0;
+}
+BOOTSTD_TEST(bootflow_android_ab, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
+
+/* Test that the bootmeth reads the boot mode from BCB_PART_NAME */
+static int bootflow_android_bcb(struct unit_test_state *uts)
+{
+	struct bootstd_priv *std;
+
+	if (!IS_ENABLED(CONFIG_BOOTMETH_ANDROID) || !IS_ENABLED(CONFIG_CMD_BCB))
+		return -EAGAIN;
+
+	ut_assertok(android_select_mmc7(uts));
+	ut_assertok(bootstd_get_priv(&std));
+	ut_asserteq_str("Android", std->cur_bootflow->os_name);
+
+	ut_assertok(bcb_find_partition_and_load("mmc", 7, BCB_PART_NAME));
+	ut_assertok(bcb_set(BCB_FIELD_COMMAND, "boot-recovery"));
+	ut_assertok(bcb_store());
+	bcb_reset();
+
+	ut_assertok(android_select_mmc7(uts));
+	ut_asserteq_str("Android (recovery)", std->cur_bootflow->os_name);
+	ut_assertok(env_set("bootargs", NULL));
+
+	ut_assertok(bcb_find_partition_and_load("mmc", 7, BCB_PART_NAME));
+	ut_assertok(bcb_set(BCB_FIELD_COMMAND, ""));
+	ut_assertok(bcb_store());
+	bcb_reset();
+
+	return 0;
+}
+BOOTSTD_TEST(bootflow_android_bcb, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
 
 /* Test Android bootmeth with boot image version 2 */
 static int bootflow_android_image_v2(struct unit_test_state *uts)
