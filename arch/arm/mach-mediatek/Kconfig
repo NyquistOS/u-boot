@@ -9,6 +9,20 @@ config SYS_VENDOR
 choice
 	prompt "MediaTek board select"
 
+config TARGET_MT6765
+	bool "MediaTek MT6765 SoC"
+	select ARM64
+	select ARCH_MISC_INIT
+	select BINMAN
+	select OF_SYSTEM_SETUP
+	select SAVE_PREV_BL_FDT_ADDR
+	help
+	  The MediaTek MT6765 (Helio P35) is an ARM64-based SoC with two
+	  quad-core Cortex-A53 clusters. It includes UART, SPI, I2C, USB2.0
+	  dual role, SD and MMC cards, PWM, I2S, MIPI-DSI and LPDDR3/LPDDR4X.
+	  U-Boot runs as BL33 after TF-A and takes the DRAM layout from the
+	  devicetree passed by BL31 in x0.
+
 config TARGET_MT7622
 	bool "MediaTek MT7622 SoC"
 	select ARM64
@@ -168,6 +182,7 @@ config MTK_MEM_MAP_DDR_BASE_PHY
 config MTK_MEM_MAP_DDR_SIZE
 	hex "DDR .size in mem_map"
 	default 0x200000000 if TARGET_MT7987 || TARGET_MT7988 || TARGET_MT8188 || TARGET_MT8195
+	default 0x100000000 if TARGET_MT6765
 	default 0x100000000 if TARGET_MT8366
 	default 0xc0000000 if TARGET_MT8365
 	default 0x80000000 if TARGET_MT7981 || TARGET_MT7986 || TARGET_MT8183
@@ -187,6 +202,7 @@ endif
 
 config SYS_BOARD
 	string "Board name"
+	default "mt6765" if TARGET_MT6765
 	default "mt7622" if TARGET_MT7622
 	default "mt7623" if TARGET_MT7623
 	default "mt7629" if TARGET_MT7629
