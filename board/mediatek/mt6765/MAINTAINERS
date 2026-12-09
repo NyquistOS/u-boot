@@ -8,3 +8,4 @@ F:	configs/mt6765_zaqe_p30_defconfig
 F:	doc/board/mediatek/mt6765_zaqe_p30.rst
 F:	drivers/clk/mediatek/clk-mt6765.c
 F:	drivers/pinctrl/mediatek/pinctrl-mt6765.c
+F:	drivers/power/domain/mt6765-power-domain.c
