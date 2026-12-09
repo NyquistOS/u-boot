@@ -162,6 +162,17 @@ static const struct pwm_ops mtk_disp_pwm_ops = {
 	.set_enable = mtk_disp_pwm_set_enable,
 };
 
+/* the MT6765 latches CON0 and CON1 on a write to its commit register */
+static const struct mtk_disp_pwm_data mt6765_pwm_data = {
+	.enable_mask = BIT(0),
+	.con0 = 0x18,
+	.con0_sel = 0x0,
+	.con1 = 0x1c,
+	.has_commit = true,
+	.commit = 0x0c,
+	.commit_mask = BIT(0),
+};
+
 static const struct mtk_disp_pwm_data mt8183_pwm_data = {
 	.enable_mask = BIT(0),
 	.con0 = 0x18,
@@ -173,6 +184,7 @@ static const struct mtk_disp_pwm_data mt8183_pwm_data = {
 };
 
 static const struct udevice_id mtk_disp_pwm_ids[] = {
+	{ .compatible = "mediatek,mt6765-disp-pwm", .data = (ulong)&mt6765_pwm_data },
 	{ .compatible = "mediatek,mt8183-disp-pwm", .data = (ulong)&mt8183_pwm_data },
 	{ }
 };
