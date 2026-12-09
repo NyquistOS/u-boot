@@ -58,9 +58,12 @@ from the ``boot`` partition based on the ``adtb_idx`` environment variable.
 
 If ``CONFIG_OF_LIBFDT_OVERLAY`` is enabled and a ``dtbo`` partition holds an
 Android DTBO image, that image is loaded at ``dtbo_addr_r`` and verified along
-with the boot images. The devicetree blob is then copied to ``fdt_addr_r``, the
-DTBO entry selected by the ``adtbo_idx`` environment variable (0 by default) is
-applied to it, and ``androidboot.dtbo_idx`` tells Android which entry that was.
+with the boot images. The devicetree blob is then copied to ``fdt_addr_r``, a
+DTBO entry is applied to it, and ``androidboot.dtbo_idx`` tells Android which
+entry that was. If the ``adtbo_id`` environment variable is set (in hex, for
+example by the board from its hardware revision), the first entry whose ``id``
+field has that value is used. Otherwise, or if there is no such entry, the entry
+selected by the ``adtbo_idx`` environment variable (0 by default) is used.
 
 The compatible string "u-boot,android" is used for the driver. It is present
 if `CONFIG_BOOTMETH_ANDROID` is enabled.

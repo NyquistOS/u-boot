@@ -802,8 +802,10 @@ static int run_avb_verification(struct bootflow *bflow)
  * android_apply_dtbo() - Build the devicetree for the kernel
  *
  * Copy the devicetree selected by the adtb_idx environment variable out of
- * the boot images to fdt_addr_r and apply the entry of the DTBO image
- * selected by adtbo_idx to it, then tell Android which entry was applied.
+ * the boot images to fdt_addr_r and apply an entry of the DTBO image to it,
+ * then tell Android which entry was applied. The entry is the first one
+ * whose id field matches the adtbo_id environment variable if that is set,
+ * or the one selected by adtbo_idx otherwise.
  *
  * @bflow: Bootflow being booted
  * @fdt_addrp: Returns the address of the devicetree
@@ -831,6 +833,14 @@ static int android_apply_dtbo(struct bootflow *bflow, ulong *fdt_addrp)
 	if (!android_image_get_dtb_by_index(priv->boot_addr, vendor_boot_addr,
 					    dtb_idx, &dtb_addr, &dtb_size))
 		return log_msg_ret("dtb", -ENOENT);
+
+	if (env_get("adtbo_id")) {
+		u32 id = env_get_ulong("adtbo_id", 16, 0);
+
+		if (!android_dt_get_index_by_id(priv->dtbo_addr, id, &dtbo_idx))
+			log_warning("No DTBO entry with id %#x, using entry %u\n",
+				    id, dtbo_idx);
+	}
 
 	if (!android_dt_get_fdt_by_index(priv->dtbo_addr, dtbo_idx,
 					 &dtbo_addr, &dtbo_size))
