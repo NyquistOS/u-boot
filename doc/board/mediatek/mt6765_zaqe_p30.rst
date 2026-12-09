@@ -98,6 +98,21 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
   image is applied to it (see ``adtb_idx`` and ``adtbo_idx``). The
   ``androidboot.*`` arguments are passed in the bootconfig section.
 
+* ``reboot bootloader`` and ``reboot recovery`` from Linux are honoured: the
+  reboot mode that Linux leaves in the TOPRGU is read and cleared at start-up
+  (``reboot_mode`` variable). Recovery is entered by writing
+  ``boot-recovery`` to the bootloader message, as Android itself does.
+* The kernel gets ``androidboot.serialno`` (from the ``proinfo`` partition
+  like stock LK, or from the eMMC CID if that holds none; the same number is
+  the USB serial number), ``androidboot.bootreason`` (from the TOPRGU reset
+  status: ``cold``, ``reboot``, ``reboot,<mode>``, ``watchdog`` or ``hard``),
+  ``androidboot.boot_devices=soc/11230000.mmc`` and the
+  ``androidboot.vbmeta.*`` and ``androidboot.verifiedbootstate`` arguments
+  from AVB.
+* A ``kaslr-seed`` is added to ``/chosen`` if BL31 implements the Arm SMCCC
+  TRNG interface; the MT6765 TRNG is only accessible from the secure world.
+  Without it, U-Boot prints ``No RNG device`` and boots without a seed.
+
 The kernel must be gzip compressed, as on stock firmware. The load addresses
 in the boot image headers are ignored in favour of ``kernel_addr_r`` and
 ``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
@@ -127,16 +142,15 @@ U-Boot boots kernels that use upstream-style devicetrees. The MediaTek BSP
 hardware state that LK provides and U-Boot deliberately does not. For
 reference, LK:
 
-* passes ``androidboot.boot_devices``, ``androidboot.serialno`` (read from
-  ``proinfo``), ``androidboot.bootreason``, ``androidboot.dtb_idx``,
-  ``root=/dev/ram`` and ``gpt=1``, and moves the vbmeta digest to
-  ``/firmware/android`` (with ``hardware = "mt6762"``),
+* passes ``androidboot.dtb_idx``, ``root=/dev/ram`` and ``gpt=1``, and
+  moves the vbmeta digest to ``/firmware/android`` (with
+  ``hardware = "mt6762"``); U-Boot passes the standard arguments listed
+  above instead,
 * adds ``/chosen`` properties: ``atag,boot`` (boot mode, read by the charger,
   battery, MMC, RTC and modem drivers), ``atag,devinfo`` (efuse data for the
   nvmem driver), ``atag,videolfb`` (the framebuffer left on by LK),
   ``ccci,modem_info_v2``, the ``atag,fg_*`` and ``atag,shutdown_time`` fuel
-  gauge data, ``ram_console``, ``log_store``, ``mrdump,*`` and a random
-  ``kaslr-seed``,
+  gauge data, ``ram_console``, ``log_store`` and ``mrdump,*``,
 * rewrites ``/memory`` to span all of DRAM and adds one ``/reserved-memory``
   node per preloader / LK reservation (framebuffer, SCP, SPM, modem, ...);
   U-Boot covers this through the BL31 devicetree, but only for the
