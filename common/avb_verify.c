@@ -7,6 +7,7 @@
 #include <blk.h>
 #include <cpu_func.h>
 #include <image.h>
+#include <lmb.h>
 #include <mapmem.h>
 #include <malloc.h>
 #include <mmc.h>
@@ -1241,6 +1242,14 @@ __weak AvbIOResult avb_read_root_key_digest(AvbOps *ops, uint8_t *digest)
 AvbOps *avb_ops_alloc(enum uclass_id uclass_id, int dev_num)
 {
 	struct AvbOpsData *ops_data;
+
+	/* The bounce buffer must not overlap memory reserved by firmware */
+	if (CONFIG_IS_ENABLED(LMB) &&
+	    lmb_read_check(CONFIG_AVB_BUF_ADDR, CONFIG_AVB_BUF_SIZE)) {
+		printf("AVB: buffer at %#lx (%#lx bytes) overlaps reserved memory\n",
+		       (ulong)CONFIG_AVB_BUF_ADDR, (ulong)CONFIG_AVB_BUF_SIZE);
+		return NULL;
+	}
 
 	ops_data = avb_calloc(sizeof(struct AvbOpsData));
 	if (!ops_data)
