@@ -609,13 +609,20 @@ static int read_slotted_partition(struct blk_desc *desc, const char *const name,
 }
 
 #if CONFIG_IS_ENABLED(AVB_VERIFY)
-static int avb_append_commandline_arg(struct bootflow *bflow, char *arg)
+static int avb_append_commandline_arg(struct bootflow *bflow, const char *arg)
 {
-	char *key = strsep(&arg, "=");
-	char *value = arg;
+	char *key, *value;
 	int ret;
 
+	/* arg may be a string constant: split a copy */
+	key = strdup(arg);
+	if (!key)
+		return log_msg_ret("avb arg", -ENOMEM);
+	value = key;
+	strsep(&value, "=");
+
 	ret = bootflow_cmdline_set_arg(bflow, key, value, false);
+	free(key);
 	if (ret < 0)
 		return log_msg_ret("avb cmdline", ret);
 
