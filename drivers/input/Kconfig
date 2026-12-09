@@ -56,6 +56,15 @@ config BUTTON_KEYBOARD
 	  dt node to define button-event mapping.
 	  For example, an arrows and enter may be implemented to navigate boot menu.
 
+config ROTARY_ENCODER
+	bool "Rotary encoder connected to GPIOs"
+	depends on DM_KEYBOARD && DM_GPIO
+	help
+	  Enable support for rotary encoders whose two quadrature outputs are
+	  connected to GPIOs (compatible "rotary-encoder"). Each step sends
+	  the Down arrow key when the encoder is turned clockwise and Up when
+	  it is turned counter-clockwise, e.g. to navigate the boot menu.
+
 config CPCAP_POWER_BUTTON
 	bool "Enable power button of CPCAP PMIC support"
 	depends on DM_KEYBOARD && DM_PMIC_CPCAP
