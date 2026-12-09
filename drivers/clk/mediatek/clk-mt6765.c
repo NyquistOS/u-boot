@@ -1,0 +1,775 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * MediaTek clock driver for MT6765 SoC
+ *
+ * Based on the MT6765 clock driver of Linux
+ * Copyright (c) 2018 MediaTek Inc.
+ * Author: Owen Chen <owen.chen@mediatek.com>
+ */
+
+#include <dm.h>
+#include <dt-bindings/clock/mt6765-clk.h>
+#include "clk-mtk.h"
+
+enum {
+	CLK_PAD_CLK32K,
+	CLK_PAD_CLK26M,
+};
+
+static const ulong ext_clock_rates[] = {
+	[CLK_PAD_CLK32K] = 32768,
+	[CLK_PAD_CLK26M] = 26 * MHZ,
+};
+
+/* apmixedsys */
+#define MT6765_PLL_FMAX		(3800UL * MHZ)
+#define MT6765_PLL_FMIN		(1500UL * MHZ)
+#define CON0_MT6765_RST_BAR	BIT(23)
+
+#define PLL(_id, _reg, _pwr_reg, _flags, _pcwbits, _pd_reg, _pcw_reg,	\
+	    _pcw_chg_reg) {						\
+		.id = _id,						\
+		.reg = _reg,						\
+		.pwr_reg = _pwr_reg,					\
+		.en_mask = BIT(0),					\
+		.pd_reg = _pd_reg,					\
+		.pd_shift = 24,						\
+		.flags = _flags,					\
+		.rst_bar_mask = CON0_MT6765_RST_BAR,			\
+		.fmax = MT6765_PLL_FMAX,				\
+		.fmin = MT6765_PLL_FMIN,				\
+		.pcwbits = _pcwbits,					\
+		.pcwibits = 8,						\
+		.pcw_reg = _pcw_reg,					\
+		.pcw_shift = 0,						\
+		.pcw_chg_reg = _pcw_chg_reg,				\
+	}
+
+static const struct mtk_pll_data apmixed_plls[] = {
+	PLL(CLK_APMIXED_ARMPLL_L, 0x021c, 0x0228, 0, 22, 0x0220, 0x0220, 0),
+	PLL(CLK_APMIXED_ARMPLL, 0x020c, 0x0218, 0, 22, 0x0210, 0x0210, 0),
+	PLL(CLK_APMIXED_CCIPLL, 0x022c, 0x0238, 0, 22, 0x0230, 0x0230, 0),
+	PLL(CLK_APMIXED_MAINPLL, 0x023c, 0x0248, CLK_PLL_HAVE_RST_BAR, 22,
+	    0x0240, 0x0240, 0),
+	PLL(CLK_APMIXED_MFGPLL, 0x024c, 0x0258, 0, 22, 0x0250, 0x0250, 0),
+	PLL(CLK_APMIXED_MMPLL, 0x025c, 0x0268, 0, 22, 0x0260, 0x0260, 0),
+	PLL(CLK_APMIXED_UNIV2PLL, 0x026c, 0x0278, CLK_PLL_HAVE_RST_BAR, 22,
+	    0x0270, 0x0270, 0),
+	PLL(CLK_APMIXED_MSDCPLL, 0x027c, 0x0288, 0, 22, 0x0280, 0x0280, 0),
+	PLL(CLK_APMIXED_APLL1, 0x028c, 0x029c, 0, 32, 0x0290, 0x0294, 0x0290),
+	PLL(CLK_APMIXED_MPLL, 0x02a0, 0x02ac, 0, 22, 0x02a4, 0x02a4, 0),
+};
+
+static const struct mtk_gate_regs apmixed_cg_regs = {
+	.set_ofs = 0x14,
+	.clr_ofs = 0x14,
+	.sta_ofs = 0x14,
+};
+
+#define GATE_APMIXED(_id, _shift)					\
+	GATE_FLAGS(_id, CLK_PAD_CLK26M, &apmixed_cg_regs, _shift,	\
+		   CLK_GATE_NO_SETCLR_INV | CLK_PARENT_EXT)
+
+static const struct mtk_gate apmixed_gates[] = {
+	GATE_APMIXED(CLK_APMIXED_SSUSB26M, 4),
+	GATE_APMIXED(CLK_APMIXED_APPLL26M, 5),
+	GATE_APMIXED(CLK_APMIXED_MIPIC0_26M, 6),
+	GATE_APMIXED(CLK_APMIXED_MDPLLGP26M, 7),
+	GATE_APMIXED(CLK_APMIXED_MMSYS_F26M, 8),
+	GATE_APMIXED(CLK_APMIXED_UFS26M, 9),
+	GATE_APMIXED(CLK_APMIXED_MIPIC1_26M, 11),
+	GATE_APMIXED(CLK_APMIXED_MEMPLL26M, 13),
+	GATE_APMIXED(CLK_APMIXED_CLKSQ_LVPLL_26M, 14),
+	GATE_APMIXED(CLK_APMIXED_MIPID0_26M, 16),
+};
+
+static const struct mtk_clk_tree mt6765_apmixed_tree = {
+	.pll_parent = EXT_PARENT(CLK_PAD_CLK26M),
+	.ext_clk_rates = ext_clock_rates,
+	.num_ext_clks = ARRAY_SIZE(ext_clock_rates),
+	.gates_offs = CLK_APMIXED_SSUSB26M,
+	.plls = apmixed_plls,
+	.gates = apmixed_gates,
+	.num_plls = ARRAY_SIZE(apmixed_plls),
+	.num_gates = ARRAY_SIZE(apmixed_gates),
+	.type = MTK_CLK_TREE_APMIXED,
+};
+
+/* topckgen */
+
+/*
+ * CLK_TOP_CLK26M shares its ID with CLK_TOP_SYSPLL in the binding, so it is
+ * not provided here: consumers should use the 26 MHz oscillator directly.
+ * The ULPOSC1 oscillator has no clock model and is not provided either.
+ */
+static const int mt6765_id_top_offs_map[CLK_TOP_NR_CLK] = {
+	[0 ... CLK_TOP_NR_CLK - 1] = -1,
+	/* FIXED */
+	[CLK_TOP_DMPLL] = 0,
+	[CLK_TOP_F_FRTC] = 1,
+	/* FACTOR */
+	[CLK_TOP_SYSPLL] = 2,
+	[CLK_TOP_SYSPLL_D2] = 3,
+	[CLK_TOP_SYSPLL1_D2] = 4,
+	[CLK_TOP_SYSPLL1_D4] = 5,
+	[CLK_TOP_SYSPLL1_D8] = 6,
+	[CLK_TOP_SYSPLL1_D16] = 7,
+	[CLK_TOP_SYSPLL_D3] = 8,
+	[CLK_TOP_SYSPLL2_D2] = 9,
+	[CLK_TOP_SYSPLL2_D4] = 10,
+	[CLK_TOP_SYSPLL2_D8] = 11,
+	[CLK_TOP_SYSPLL_D5] = 12,
+	[CLK_TOP_SYSPLL3_D2] = 13,
+	[CLK_TOP_SYSPLL3_D4] = 14,
+	[CLK_TOP_SYSPLL_D7] = 15,
+	[CLK_TOP_SYSPLL4_D2] = 16,
+	[CLK_TOP_SYSPLL4_D4] = 17,
+	[CLK_TOP_USB20_192M] = 18,
+	[CLK_TOP_USB20_192M_D4] = 19,
+	[CLK_TOP_USB20_192M_D8] = 20,
+	[CLK_TOP_USB20_192M_D16] = 21,
+	[CLK_TOP_USB20_192M_D32] = 22,
+	[CLK_TOP_UNIVPLL] = 23,
+	[CLK_TOP_UNIVPLL_D2] = 24,
+	[CLK_TOP_UNIVPLL1_D2] = 25,
+	[CLK_TOP_UNIVPLL1_D4] = 26,
+	[CLK_TOP_UNIVPLL_D3] = 27,
+	[CLK_TOP_UNIVPLL2_D2] = 28,
+	[CLK_TOP_UNIVPLL2_D4] = 29,
+	[CLK_TOP_UNIVPLL2_D8] = 30,
+	[CLK_TOP_UNIVPLL2_D32] = 31,
+	[CLK_TOP_UNIVPLL_D5] = 32,
+	[CLK_TOP_UNIVPLL3_D2] = 33,
+	[CLK_TOP_UNIVPLL3_D4] = 34,
+	[CLK_TOP_MMPLL] = 35,
+	[CLK_TOP_MMPLL_D2] = 36,
+	[CLK_TOP_MPLL] = 37,
+	[CLK_TOP_DA_MPLL_104M_DIV] = 38,
+	[CLK_TOP_DA_MPLL_52M_DIV] = 39,
+	[CLK_TOP_MFGPLL] = 40,
+	[CLK_TOP_MSDCPLL] = 41,
+	[CLK_TOP_MSDCPLL_D2] = 42,
+	[CLK_TOP_APLL1] = 43,
+	[CLK_TOP_APLL1_D2] = 44,
+	[CLK_TOP_APLL1_D4] = 45,
+	[CLK_TOP_APLL1_D8] = 46,
+	[CLK_TOP_F_F26M] = 47,
+	[CLK_TOP_AXI] = 48,
+	[CLK_TOP_MM] = 49,
+	[CLK_TOP_SCP] = 50,
+	[CLK_TOP_MFG] = 51,
+	[CLK_TOP_F_FUART] = 52,
+	[CLK_TOP_SPI] = 53,
+	[CLK_TOP_MSDC50_0] = 54,
+	[CLK_TOP_MSDC30_1] = 55,
+	[CLK_TOP_AUDIO] = 56,
+	[CLK_TOP_AUD_1] = 57,
+	[CLK_TOP_AUD_ENGEN1] = 58,
+	[CLK_TOP_F_FDISP_PWM] = 59,
+	[CLK_TOP_SSPM] = 60,
+	[CLK_TOP_DXCC] = 61,
+	[CLK_TOP_I2C] = 62,
+	[CLK_TOP_F_FPWM] = 63,
+	[CLK_TOP_F_FSENINF] = 64,
+	[CLK_TOP_AES_FDE] = 65,
+	[CLK_TOP_F_BIST2FPC] = 66,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL0] = 67,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL1] = 68,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL2] = 69,
+	[CLK_TOP_DA_USB20_48M_DIV] = 70,
+	[CLK_TOP_DA_UNIV_48M_DIV] = 71,
+	/* MUX */
+	[CLK_TOP_AXI_SEL] = 72,
+	[CLK_TOP_MEM_SEL] = 73,
+	[CLK_TOP_MM_SEL] = 74,
+	[CLK_TOP_SCP_SEL] = 75,
+	[CLK_TOP_MFG_SEL] = 76,
+	[CLK_TOP_ATB_SEL] = 77,
+	[CLK_TOP_CAMTG_SEL] = 78,
+	[CLK_TOP_CAMTG1_SEL] = 79,
+	[CLK_TOP_CAMTG2_SEL] = 80,
+	[CLK_TOP_CAMTG3_SEL] = 81,
+	[CLK_TOP_UART_SEL] = 82,
+	[CLK_TOP_SPI_SEL] = 83,
+	[CLK_TOP_MSDC50_0_HCLK_SEL] = 84,
+	[CLK_TOP_MSDC50_0_SEL] = 85,
+	[CLK_TOP_MSDC30_1_SEL] = 86,
+	[CLK_TOP_AUDIO_SEL] = 87,
+	[CLK_TOP_AUD_INTBUS_SEL] = 88,
+	[CLK_TOP_AUD_1_SEL] = 89,
+	[CLK_TOP_AUD_ENGEN1_SEL] = 90,
+	[CLK_TOP_DISP_PWM_SEL] = 91,
+	[CLK_TOP_SSPM_SEL] = 92,
+	[CLK_TOP_DXCC_SEL] = 93,
+	[CLK_TOP_USB_TOP_SEL] = 94,
+	[CLK_TOP_SPM_SEL] = 95,
+	[CLK_TOP_I2C_SEL] = 96,
+	[CLK_TOP_PWM_SEL] = 97,
+	[CLK_TOP_SENINF_SEL] = 98,
+	[CLK_TOP_AES_FDE_SEL] = 99,
+	[CLK_TOP_PWRAP_ULPOSC_SEL] = 100,
+	[CLK_TOP_CAMTM_SEL] = 101,
+	/* GATE */
+	[CLK_TOP_APLL12_DIV0] = 102,
+	[CLK_TOP_APLL12_DIV1] = 103,
+	[CLK_TOP_APLL12_DIV2] = 104,
+	[CLK_TOP_APLL12_DIV3] = 105,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL0_EN] = 106,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL1_EN] = 107,
+	[CLK_TOP_ARMPLL_DIVIDER_PLL2_EN] = 108,
+	[CLK_TOP_FMEM_OCC_DRC_EN] = 109,
+	[CLK_TOP_USB20_48M_EN] = 110,
+	[CLK_TOP_UNIVPLL_48M_EN] = 111,
+	[CLK_TOP_MPLL_104M_EN] = 112,
+	[CLK_TOP_MPLL_52M_EN] = 113,
+	[CLK_TOP_F_UFS_MP_SAP_CFG_EN] = 114,
+	[CLK_TOP_F_BIST2FPC_EN] = 115,
+	[CLK_TOP_MD_32K] = 116,
+	[CLK_TOP_MD_26M] = 117,
+	[CLK_TOP_MD2_32K] = 118,
+	[CLK_TOP_MD2_26M] = 119,
+};
+
+static const struct mtk_fixed_clk top_fixed_clks[] = {
+	FIXED_CLK(CLK_TOP_DMPLL, CLK_PAD_CLK26M, CLK_PARENT_EXT, 466 * MHZ),
+	FIXED_CLK(CLK_TOP_F_FRTC, CLK_PAD_CLK32K, CLK_PARENT_EXT, 32768),
+};
+
+#define FACTOR0(_id, _parent, _mult, _div)			\
+	FACTOR(_id, _parent, _mult, _div, CLK_PARENT_APMIXED)
+
+#define FACTOR1(_id, _parent, _mult, _div)			\
+	FACTOR(_id, _parent, _mult, _div, CLK_PARENT_TOPCKGEN)
+
+#define FACTOR2(_id, _parent, _mult, _div)			\
+	FACTOR(_id, _parent, _mult, _div, CLK_PARENT_EXT)
+
+static const struct mtk_fixed_factor top_divs[] = {
+	FACTOR0(CLK_TOP_SYSPLL, CLK_APMIXED_MAINPLL, 1, 1),
+	FACTOR0(CLK_TOP_SYSPLL_D2, CLK_APMIXED_MAINPLL, 1, 2),
+	FACTOR0(CLK_TOP_SYSPLL1_D2, CLK_APMIXED_MAINPLL, 1, 4),
+	FACTOR0(CLK_TOP_SYSPLL1_D4, CLK_APMIXED_MAINPLL, 1, 8),
+	FACTOR0(CLK_TOP_SYSPLL1_D8, CLK_APMIXED_MAINPLL, 1, 16),
+	FACTOR0(CLK_TOP_SYSPLL1_D16, CLK_APMIXED_MAINPLL, 1, 32),
+	FACTOR0(CLK_TOP_SYSPLL_D3, CLK_APMIXED_MAINPLL, 1, 3),
+	FACTOR0(CLK_TOP_SYSPLL2_D2, CLK_APMIXED_MAINPLL, 1, 6),
+	FACTOR0(CLK_TOP_SYSPLL2_D4, CLK_APMIXED_MAINPLL, 1, 12),
+	FACTOR0(CLK_TOP_SYSPLL2_D8, CLK_APMIXED_MAINPLL, 1, 24),
+	FACTOR0(CLK_TOP_SYSPLL_D5, CLK_APMIXED_MAINPLL, 1, 5),
+	FACTOR0(CLK_TOP_SYSPLL3_D2, CLK_APMIXED_MAINPLL, 1, 10),
+	FACTOR0(CLK_TOP_SYSPLL3_D4, CLK_APMIXED_MAINPLL, 1, 20),
+	FACTOR0(CLK_TOP_SYSPLL_D7, CLK_APMIXED_MAINPLL, 1, 7),
+	FACTOR0(CLK_TOP_SYSPLL4_D2, CLK_APMIXED_MAINPLL, 1, 14),
+	FACTOR0(CLK_TOP_SYSPLL4_D4, CLK_APMIXED_MAINPLL, 1, 28),
+	FACTOR0(CLK_TOP_USB20_192M, CLK_APMIXED_UNIV2PLL, 1, 13),
+	FACTOR1(CLK_TOP_USB20_192M_D4, CLK_TOP_USB20_192M, 1, 4),
+	FACTOR1(CLK_TOP_USB20_192M_D8, CLK_TOP_USB20_192M, 1, 8),
+	FACTOR1(CLK_TOP_USB20_192M_D16, CLK_TOP_USB20_192M, 1, 16),
+	FACTOR1(CLK_TOP_USB20_192M_D32, CLK_TOP_USB20_192M, 1, 32),
+	FACTOR0(CLK_TOP_UNIVPLL, CLK_APMIXED_UNIV2PLL, 1, 2),
+	FACTOR0(CLK_TOP_UNIVPLL_D2, CLK_APMIXED_UNIV2PLL, 1, 4),
+	FACTOR0(CLK_TOP_UNIVPLL1_D2, CLK_APMIXED_UNIV2PLL, 1, 8),
+	FACTOR0(CLK_TOP_UNIVPLL1_D4, CLK_APMIXED_UNIV2PLL, 1, 16),
+	FACTOR0(CLK_TOP_UNIVPLL_D3, CLK_APMIXED_UNIV2PLL, 1, 6),
+	FACTOR0(CLK_TOP_UNIVPLL2_D2, CLK_APMIXED_UNIV2PLL, 1, 12),
+	FACTOR0(CLK_TOP_UNIVPLL2_D4, CLK_APMIXED_UNIV2PLL, 1, 24),
+	FACTOR0(CLK_TOP_UNIVPLL2_D8, CLK_APMIXED_UNIV2PLL, 1, 48),
+	FACTOR0(CLK_TOP_UNIVPLL2_D32, CLK_APMIXED_UNIV2PLL, 1, 192),
+	FACTOR0(CLK_TOP_UNIVPLL_D5, CLK_APMIXED_UNIV2PLL, 1, 10),
+	FACTOR0(CLK_TOP_UNIVPLL3_D2, CLK_APMIXED_UNIV2PLL, 1, 20),
+	FACTOR0(CLK_TOP_UNIVPLL3_D4, CLK_APMIXED_UNIV2PLL, 1, 40),
+	FACTOR0(CLK_TOP_MMPLL, CLK_APMIXED_MMPLL, 1, 1),
+	FACTOR0(CLK_TOP_MMPLL_D2, CLK_APMIXED_MMPLL, 1, 2),
+	FACTOR0(CLK_TOP_MPLL, CLK_APMIXED_MPLL, 1, 1),
+	FACTOR0(CLK_TOP_DA_MPLL_104M_DIV, CLK_APMIXED_MPLL, 1, 2),
+	FACTOR0(CLK_TOP_DA_MPLL_52M_DIV, CLK_APMIXED_MPLL, 1, 4),
+	FACTOR0(CLK_TOP_MFGPLL, CLK_APMIXED_MFGPLL, 1, 1),
+	FACTOR0(CLK_TOP_MSDCPLL, CLK_APMIXED_MSDCPLL, 1, 1),
+	FACTOR0(CLK_TOP_MSDCPLL_D2, CLK_APMIXED_MSDCPLL, 1, 2),
+	FACTOR0(CLK_TOP_APLL1, CLK_APMIXED_APLL1, 1, 1),
+	FACTOR0(CLK_TOP_APLL1_D2, CLK_APMIXED_APLL1, 1, 2),
+	FACTOR0(CLK_TOP_APLL1_D4, CLK_APMIXED_APLL1, 1, 4),
+	FACTOR0(CLK_TOP_APLL1_D8, CLK_APMIXED_APLL1, 1, 8),
+	FACTOR2(CLK_TOP_F_F26M, CLK_PAD_CLK26M, 1, 1),
+	FACTOR1(CLK_TOP_AXI, CLK_TOP_AXI_SEL, 1, 1),
+	FACTOR1(CLK_TOP_MM, CLK_TOP_MM_SEL, 1, 1),
+	FACTOR1(CLK_TOP_SCP, CLK_TOP_SCP_SEL, 1, 1),
+	FACTOR1(CLK_TOP_MFG, CLK_TOP_MFG_SEL, 1, 1),
+	FACTOR1(CLK_TOP_F_FUART, CLK_TOP_UART_SEL, 1, 1),
+	FACTOR1(CLK_TOP_SPI, CLK_TOP_SPI_SEL, 1, 1),
+	FACTOR1(CLK_TOP_MSDC50_0, CLK_TOP_MSDC50_0_SEL, 1, 1),
+	FACTOR1(CLK_TOP_MSDC30_1, CLK_TOP_MSDC30_1_SEL, 1, 1),
+	FACTOR1(CLK_TOP_AUDIO, CLK_TOP_AUDIO_SEL, 1, 1),
+	FACTOR1(CLK_TOP_AUD_1, CLK_TOP_AUD_1_SEL, 1, 1),
+	FACTOR1(CLK_TOP_AUD_ENGEN1, CLK_TOP_AUD_ENGEN1_SEL, 1, 1),
+	FACTOR1(CLK_TOP_F_FDISP_PWM, CLK_TOP_DISP_PWM_SEL, 1, 1),
+	FACTOR1(CLK_TOP_SSPM, CLK_TOP_SSPM_SEL, 1, 1),
+	FACTOR1(CLK_TOP_DXCC, CLK_TOP_DXCC_SEL, 1, 1),
+	FACTOR1(CLK_TOP_I2C, CLK_TOP_I2C_SEL, 1, 1),
+	FACTOR1(CLK_TOP_F_FPWM, CLK_TOP_PWM_SEL, 1, 1),
+	FACTOR1(CLK_TOP_F_FSENINF, CLK_TOP_SENINF_SEL, 1, 1),
+	FACTOR1(CLK_TOP_AES_FDE, CLK_TOP_AES_FDE_SEL, 1, 1),
+	FACTOR1(CLK_TOP_F_BIST2FPC, CLK_TOP_UNIVPLL2_D2, 1, 1),
+	FACTOR1(CLK_TOP_ARMPLL_DIVIDER_PLL0, CLK_TOP_SYSPLL_D2, 1, 1),
+	FACTOR1(CLK_TOP_ARMPLL_DIVIDER_PLL1, CLK_TOP_SYSPLL, 1, 1),
+	FACTOR1(CLK_TOP_ARMPLL_DIVIDER_PLL2, CLK_TOP_UNIVPLL_D2, 1, 1),
+	FACTOR1(CLK_TOP_DA_USB20_48M_DIV, CLK_TOP_USB20_192M_D4, 1, 1),
+	FACTOR1(CLK_TOP_DA_UNIV_48M_DIV, CLK_TOP_USB20_192M_D4, 1, 1),
+};
+
+static const struct mtk_parent axi_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL_D7),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL3_D2),
+};
+
+static const struct mtk_parent mem_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_DMPLL),
+	TOP_PARENT(CLK_TOP_APLL1),
+};
+
+static const struct mtk_parent mm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_MMPLL),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL_D5),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL_D5),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_MMPLL_D2),
+};
+
+static const struct mtk_parent scp_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL4_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL_D3),
+	TOP_PARENT(CLK_TOP_UNIVPLL_D3),
+};
+
+static const struct mtk_parent mfg_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_MFGPLL),
+	TOP_PARENT(CLK_TOP_SYSPLL_D3),
+	TOP_PARENT(CLK_TOP_UNIVPLL_D3),
+};
+
+static const struct mtk_parent atb_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+};
+
+static const struct mtk_parent camtg_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_USB20_192M_D8),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D8),
+	TOP_PARENT(CLK_TOP_USB20_192M_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D32),
+	TOP_PARENT(CLK_TOP_USB20_192M_D16),
+	TOP_PARENT(CLK_TOP_USB20_192M_D32),
+};
+
+static const struct mtk_parent uart_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D8),
+};
+
+static const struct mtk_parent spi_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL3_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL4_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D4),
+};
+
+static const struct mtk_parent msdc5hclk_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D2),
+};
+
+static const struct mtk_parent msdc50_0_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_MSDCPLL),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL4_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL_D5),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D4),
+};
+
+static const struct mtk_parent msdc30_1_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_MSDCPLL_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D4),
+	TOP_PARENT(CLK_TOP_USB20_192M_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D4),
+};
+
+static const struct mtk_parent audio_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL3_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL4_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D16),
+};
+
+static const struct mtk_parent aud_intbus_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL4_D2),
+};
+
+static const struct mtk_parent aud_1_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_APLL1),
+};
+
+static const struct mtk_parent aud_engen1_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_APLL1_D2),
+	TOP_PARENT(CLK_TOP_APLL1_D4),
+	TOP_PARENT(CLK_TOP_APLL1_D8),
+};
+
+static const struct mtk_parent disp_pwm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D4),
+	VOID_PARENT, /* ulposc1_d2 */
+	VOID_PARENT, /* ulposc1_d8 */
+};
+
+static const struct mtk_parent sspm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL_D3),
+};
+
+static const struct mtk_parent dxcc_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D8),
+};
+
+static const struct mtk_parent usb_top_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL3_D4),
+};
+
+static const struct mtk_parent spm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D8),
+};
+
+static const struct mtk_parent i2c_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL3_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL3_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D8),
+	TOP_PARENT(CLK_TOP_SYSPLL2_D8),
+};
+
+static const struct mtk_parent pwm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL3_D4),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D8),
+};
+
+static const struct mtk_parent seninf_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D2),
+};
+
+static const struct mtk_parent aes_fde_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_MSDCPLL),
+	TOP_PARENT(CLK_TOP_UNIVPLL_D3),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_SYSPLL1_D2),
+};
+
+static const struct mtk_parent ulposc_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	VOID_PARENT, /* ulposc1_d4 */
+	VOID_PARENT, /* ulposc1_d8 */
+	VOID_PARENT, /* ulposc1_d16 */
+	VOID_PARENT, /* ulposc1_d32 */
+};
+
+static const struct mtk_parent camtm_parents[] = {
+	EXT_PARENT(CLK_PAD_CLK26M),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D4),
+	TOP_PARENT(CLK_TOP_UNIVPLL1_D2),
+	TOP_PARENT(CLK_TOP_UNIVPLL2_D2),
+};
+
+#define CLK_CFG_UPDATE		0x004
+
+/*
+ * Each CLK_CFG_n register at 0x40 + 0x10 * n has its SET and CLR companions
+ * at +0x4 and +0x8; a mux change is latched by its bit in CLK_CFG_UPDATE.
+ */
+#define TOP_MUX(_id, _parents, _cfg, _shift, _width, _gate, _upd)	\
+	MUX_CLR_SET_UPD_FLAGS(_id, _parents, _cfg, (_cfg) + 0x4,	\
+			      (_cfg) + 0x8, _shift, _width, _gate,	\
+			      CLK_CFG_UPDATE, _upd, CLK_MUX_SETCLR_UPD)
+
+static const struct mtk_composite top_muxes[] = {
+	/* CLK_CFG_0 */
+	TOP_MUX(CLK_TOP_AXI_SEL, axi_parents, 0x40, 0, 2, 7, 0),
+	TOP_MUX(CLK_TOP_MEM_SEL, mem_parents, 0x40, 8, 2, 15, 1),
+	TOP_MUX(CLK_TOP_MM_SEL, mm_parents, 0x40, 16, 3, 23, 2),
+	TOP_MUX(CLK_TOP_SCP_SEL, scp_parents, 0x40, 24, 3, 31, 3),
+	/* CLK_CFG_1 */
+	TOP_MUX(CLK_TOP_MFG_SEL, mfg_parents, 0x50, 0, 2, 7, 4),
+	TOP_MUX(CLK_TOP_ATB_SEL, atb_parents, 0x50, 8, 2, 15, 5),
+	TOP_MUX(CLK_TOP_CAMTG_SEL, camtg_parents, 0x50, 16, 3, 23, 6),
+	TOP_MUX(CLK_TOP_CAMTG1_SEL, camtg_parents, 0x50, 24, 3, 31, 7),
+	/* CLK_CFG_2 */
+	TOP_MUX(CLK_TOP_CAMTG2_SEL, camtg_parents, 0x60, 0, 3, 7, 8),
+	TOP_MUX(CLK_TOP_CAMTG3_SEL, camtg_parents, 0x60, 8, 3, 15, 9),
+	TOP_MUX(CLK_TOP_UART_SEL, uart_parents, 0x60, 16, 1, 23, 10),
+	TOP_MUX(CLK_TOP_SPI_SEL, spi_parents, 0x60, 24, 2, 31, 11),
+	/* CLK_CFG_3 */
+	TOP_MUX(CLK_TOP_MSDC50_0_HCLK_SEL, msdc5hclk_parents, 0x70, 0, 2, 7, 12),
+	TOP_MUX(CLK_TOP_MSDC50_0_SEL, msdc50_0_parents, 0x70, 8, 3, 15, 13),
+	TOP_MUX(CLK_TOP_MSDC30_1_SEL, msdc30_1_parents, 0x70, 16, 3, 23, 14),
+	TOP_MUX(CLK_TOP_AUDIO_SEL, audio_parents, 0x70, 24, 2, 31, 15),
+	/* CLK_CFG_4 */
+	TOP_MUX(CLK_TOP_AUD_INTBUS_SEL, aud_intbus_parents, 0x80, 0, 2, 7, 16),
+	TOP_MUX(CLK_TOP_AUD_1_SEL, aud_1_parents, 0x80, 8, 1, 15, 17),
+	TOP_MUX(CLK_TOP_AUD_ENGEN1_SEL, aud_engen1_parents, 0x80, 16, 2, 23, 18),
+	TOP_MUX(CLK_TOP_DISP_PWM_SEL, disp_pwm_parents, 0x80, 24, 2, 31, 19),
+	/* CLK_CFG_5 */
+	TOP_MUX(CLK_TOP_SSPM_SEL, sspm_parents, 0x90, 0, 2, 7, 20),
+	TOP_MUX(CLK_TOP_DXCC_SEL, dxcc_parents, 0x90, 8, 2, 15, 21),
+	TOP_MUX(CLK_TOP_USB_TOP_SEL, usb_top_parents, 0x90, 16, 1, 23, 22),
+	TOP_MUX(CLK_TOP_SPM_SEL, spm_parents, 0x90, 24, 1, 31, 23),
+	/* CLK_CFG_6 */
+	TOP_MUX(CLK_TOP_I2C_SEL, i2c_parents, 0xa0, 0, 3, 7, 24),
+	TOP_MUX(CLK_TOP_PWM_SEL, pwm_parents, 0xa0, 8, 2, 15, 25),
+	TOP_MUX(CLK_TOP_SENINF_SEL, seninf_parents, 0xa0, 16, 2, 23, 26),
+	TOP_MUX(CLK_TOP_AES_FDE_SEL, aes_fde_parents, 0xa0, 24, 3, 31, 27),
+	/* CLK_CFG_7 */
+	TOP_MUX(CLK_TOP_PWRAP_ULPOSC_SEL, ulposc_parents, 0xb0, 0, 3, 7, 28),
+	TOP_MUX(CLK_TOP_CAMTM_SEL, camtm_parents, 0xb0, 8, 2, 15, 29),
+};
+
+static const struct mtk_gate_regs top0_cg_regs = {
+	.set_ofs = 0x0,
+	.clr_ofs = 0x0,
+	.sta_ofs = 0x0,
+};
+
+static const struct mtk_gate_regs top1_cg_regs = {
+	.set_ofs = 0x104,
+	.clr_ofs = 0x104,
+	.sta_ofs = 0x104,
+};
+
+static const struct mtk_gate_regs top2_cg_regs = {
+	.set_ofs = 0x320,
+	.clr_ofs = 0x320,
+	.sta_ofs = 0x320,
+};
+
+#define GATE_TOP0(_id, _parent, _shift)				\
+	GATE_FLAGS(_id, _parent, &top0_cg_regs, _shift,		\
+		   CLK_GATE_NO_SETCLR | CLK_PARENT_TOPCKGEN)
+
+#define GATE_TOP1(_id, _parent, _shift)				\
+	GATE_FLAGS(_id, _parent, &top1_cg_regs, _shift,		\
+		   CLK_GATE_NO_SETCLR_INV | CLK_PARENT_TOPCKGEN)
+
+#define GATE_TOP2(_id, _parent, _shift)				\
+	GATE_FLAGS(_id, _parent, &top2_cg_regs, _shift,		\
+		   CLK_GATE_NO_SETCLR | CLK_PARENT_TOPCKGEN)
+
+static const struct mtk_gate top_gates[] = {
+	/* TOP2 */
+	GATE_TOP2(CLK_TOP_APLL12_DIV0, CLK_TOP_AUD_1, 2),
+	GATE_TOP2(CLK_TOP_APLL12_DIV1, CLK_TOP_AUD_1, 3),
+	GATE_TOP2(CLK_TOP_APLL12_DIV2, CLK_TOP_AUD_1, 4),
+	GATE_TOP2(CLK_TOP_APLL12_DIV3, CLK_TOP_AUD_1, 5),
+	/* TOP1 */
+	GATE_TOP1(CLK_TOP_ARMPLL_DIVIDER_PLL0_EN, CLK_TOP_ARMPLL_DIVIDER_PLL0, 3),
+	GATE_TOP1(CLK_TOP_ARMPLL_DIVIDER_PLL1_EN, CLK_TOP_ARMPLL_DIVIDER_PLL1, 4),
+	GATE_TOP1(CLK_TOP_ARMPLL_DIVIDER_PLL2_EN, CLK_TOP_ARMPLL_DIVIDER_PLL2, 5),
+	GATE_TOP1(CLK_TOP_FMEM_OCC_DRC_EN, CLK_TOP_UNIVPLL2_D2, 6),
+	GATE_TOP1(CLK_TOP_USB20_48M_EN, CLK_TOP_DA_USB20_48M_DIV, 8),
+	GATE_TOP1(CLK_TOP_UNIVPLL_48M_EN, CLK_TOP_DA_UNIV_48M_DIV, 9),
+	GATE_TOP1(CLK_TOP_MPLL_104M_EN, CLK_TOP_DA_MPLL_104M_DIV, 10),
+	GATE_TOP1(CLK_TOP_MPLL_52M_EN, CLK_TOP_DA_MPLL_52M_DIV, 11),
+	GATE_TOP1(CLK_TOP_F_UFS_MP_SAP_CFG_EN, CLK_TOP_F_F26M, 12),
+	GATE_TOP1(CLK_TOP_F_BIST2FPC_EN, CLK_TOP_F_BIST2FPC, 16),
+	/* TOP0 */
+	GATE_TOP0(CLK_TOP_MD_32K, CLK_TOP_F_FRTC, 8),
+	GATE_TOP0(CLK_TOP_MD_26M, CLK_TOP_F_F26M, 9),
+	GATE_TOP0(CLK_TOP_MD2_32K, CLK_TOP_F_FRTC, 10),
+	GATE_TOP0(CLK_TOP_MD2_26M, CLK_TOP_F_F26M, 11),
+};
+
+static const struct mtk_clk_tree mt6765_topckgen_tree = {
+	.ext_clk_rates = ext_clock_rates,
+	.num_ext_clks = ARRAY_SIZE(ext_clock_rates),
+	.id_offs_map = mt6765_id_top_offs_map,
+	.id_offs_map_size = ARRAY_SIZE(mt6765_id_top_offs_map),
+	.fclks_offs = 0,
+	.fdivs_offs = 2,
+	.muxes_offs = 72,
+	.gates_offs = 102,
+	.fclks = top_fixed_clks,
+	.fdivs = top_divs,
+	.muxes = top_muxes,
+	.gates = top_gates,
+	.num_fclks = ARRAY_SIZE(top_fixed_clks),
+	.num_fdivs = ARRAY_SIZE(top_divs),
+	.num_muxes = ARRAY_SIZE(top_muxes),
+	.num_gates = ARRAY_SIZE(top_gates),
+	.type = MTK_CLK_TREE_TOPCKGEN,
+};
+
+/* infracfg */
+static const struct mtk_gate_regs ifr2_cg_regs = {
+	.set_ofs = 0x80,
+	.clr_ofs = 0x84,
+	.sta_ofs = 0x90,
+};
+
+static const struct mtk_gate_regs ifr3_cg_regs = {
+	.set_ofs = 0x88,
+	.clr_ofs = 0x8c,
+	.sta_ofs = 0x94,
+};
+
+static const struct mtk_gate_regs ifr4_cg_regs = {
+	.set_ofs = 0xa4,
+	.clr_ofs = 0xa8,
+	.sta_ofs = 0xac,
+};
+
+static const struct mtk_gate_regs ifr5_cg_regs = {
+	.set_ofs = 0xc0,
+	.clr_ofs = 0xc4,
+	.sta_ofs = 0xc8,
+};
+
+#define GATE_IFR(_id, _parent, _regs, _shift)				\
+	GATE_FLAGS(_id, _parent, _regs, _shift,				\
+		   CLK_GATE_SETCLR | CLK_PARENT_TOPCKGEN)
+
+#define GATE_IFR2(_id, _parent, _shift)	GATE_IFR(_id, _parent, &ifr2_cg_regs, _shift)
+#define GATE_IFR3(_id, _parent, _shift)	GATE_IFR(_id, _parent, &ifr3_cg_regs, _shift)
+#define GATE_IFR4(_id, _parent, _shift)	GATE_IFR(_id, _parent, &ifr4_cg_regs, _shift)
+#define GATE_IFR5(_id, _parent, _shift)	GATE_IFR(_id, _parent, &ifr5_cg_regs, _shift)
+
+static const struct mtk_gate ifr_gates[] = {
+	/* INFRA mode 0 */
+	GATE_IFR2(CLK_IFR_ICUSB, CLK_TOP_AXI, 8),
+	GATE_IFR2(CLK_IFR_GCE, CLK_TOP_AXI, 9),
+	GATE_IFR2(CLK_IFR_THERM, CLK_TOP_AXI, 10),
+	GATE_IFR2(CLK_IFR_I2C_AP, CLK_TOP_I2C, 11),
+	GATE_IFR2(CLK_IFR_I2C_CCU, CLK_TOP_I2C, 12),
+	GATE_IFR2(CLK_IFR_I2C_SSPM, CLK_TOP_I2C, 13),
+	GATE_IFR2(CLK_IFR_I2C_RSV, CLK_TOP_I2C, 14),
+	GATE_IFR2(CLK_IFR_PWM_HCLK, CLK_TOP_AXI, 15),
+	GATE_IFR2(CLK_IFR_PWM1, CLK_TOP_F_FPWM, 16),
+	GATE_IFR2(CLK_IFR_PWM2, CLK_TOP_F_FPWM, 17),
+	GATE_IFR2(CLK_IFR_PWM3, CLK_TOP_F_FPWM, 18),
+	GATE_IFR2(CLK_IFR_PWM4, CLK_TOP_F_FPWM, 19),
+	GATE_IFR2(CLK_IFR_PWM5, CLK_TOP_F_FPWM, 20),
+	GATE_IFR2(CLK_IFR_PWM, CLK_TOP_F_FPWM, 21),
+	GATE_IFR2(CLK_IFR_UART0, CLK_TOP_F_FUART, 22),
+	GATE_IFR2(CLK_IFR_UART1, CLK_TOP_F_FUART, 23),
+	GATE_IFR2(CLK_IFR_GCE_26M, CLK_TOP_F_F26M, 27),
+	GATE_IFR2(CLK_IFR_CQ_DMA_FPC, CLK_TOP_AXI, 28),
+	GATE_IFR2(CLK_IFR_BTIF, CLK_TOP_AXI, 31),
+	/* INFRA mode 1 */
+	GATE_IFR3(CLK_IFR_SPI0, CLK_TOP_SPI, 1),
+	GATE_IFR3(CLK_IFR_MSDC0, CLK_TOP_MSDC50_0_HCLK_SEL, 2),
+	GATE_IFR3(CLK_IFR_MSDC1, CLK_TOP_AXI, 4),
+	GATE_IFR3(CLK_IFR_TRNG, CLK_TOP_AXI, 9),
+	GATE_IFR3(CLK_IFR_AUXADC, CLK_TOP_F_F26M, 10),
+	GATE_IFR3(CLK_IFR_CCIF1_AP, CLK_TOP_AXI, 12),
+	GATE_IFR3(CLK_IFR_CCIF1_MD, CLK_TOP_AXI, 13),
+	GATE_IFR3(CLK_IFR_AUXADC_MD, CLK_TOP_F_F26M, 14),
+	GATE_IFR3(CLK_IFR_AP_DMA, CLK_TOP_AXI, 18),
+	GATE_IFR3(CLK_IFR_DEVICE_APC, CLK_TOP_AXI, 20),
+	GATE_IFR3(CLK_IFR_CCIF_AP, CLK_TOP_AXI, 23),
+	GATE_IFR3(CLK_IFR_AUDIO, CLK_TOP_AXI, 25),
+	GATE_IFR3(CLK_IFR_CCIF_MD, CLK_TOP_AXI, 26),
+	/* INFRA mode 2 */
+	GATE_IFR4(CLK_IFR_RG_PWM_FBCLK6, CLK_TOP_F_F26M, 0),
+	GATE_IFR4(CLK_IFR_DISP_PWM, CLK_TOP_F_FDISP_PWM, 2),
+	GATE_IFR4(CLK_IFR_CLDMA_BCLK, CLK_TOP_AXI, 3),
+	GATE_IFR4(CLK_IFR_AUDIO_26M_BCLK, CLK_TOP_F_F26M, 4),
+	GATE_IFR4(CLK_IFR_SPI1, CLK_TOP_SPI, 6),
+	GATE_IFR4(CLK_IFR_I2C4, CLK_TOP_I2C, 7),
+	GATE_IFR4(CLK_IFR_SPI2, CLK_TOP_SPI, 9),
+	GATE_IFR4(CLK_IFR_SPI3, CLK_TOP_SPI, 10),
+	GATE_IFR4(CLK_IFR_I2C5, CLK_TOP_I2C, 18),
+	GATE_IFR4(CLK_IFR_I2C5_ARBITER, CLK_TOP_I2C, 19),
+	GATE_IFR4(CLK_IFR_I2C5_IMM, CLK_TOP_I2C, 20),
+	GATE_IFR4(CLK_IFR_I2C1_ARBITER, CLK_TOP_I2C, 21),
+	GATE_IFR4(CLK_IFR_I2C1_IMM, CLK_TOP_I2C, 22),
+	GATE_IFR4(CLK_IFR_I2C2_ARBITER, CLK_TOP_I2C, 23),
+	GATE_IFR4(CLK_IFR_I2C2_IMM, CLK_TOP_I2C, 24),
+	GATE_IFR4(CLK_IFR_SPI4, CLK_TOP_SPI, 25),
+	GATE_IFR4(CLK_IFR_SPI5, CLK_TOP_SPI, 26),
+	GATE_IFR4(CLK_IFR_CQ_DMA, CLK_TOP_AXI, 27),
+	GATE_IFR4(CLK_IFR_FAES_FDE, CLK_TOP_AES_FDE, 29),
+	/* INFRA mode 3 */
+	GATE_IFR5(CLK_IFR_MSDC0_SELF, CLK_TOP_MSDC50_0, 0),
+	GATE_IFR5(CLK_IFR_MSDC1_SELF, CLK_TOP_MSDC50_0, 1),
+	GATE_IFR5(CLK_IFR_I2C6, CLK_TOP_I2C, 6),
+	GATE_IFR5(CLK_IFR_AP_MSDC0, CLK_TOP_MSDC50_0, 7),
+	GATE_IFR5(CLK_IFR_MD_MSDC0, CLK_TOP_MSDC50_0, 8),
+	GATE_IFR5(CLK_IFR_MSDC0_SRC, CLK_TOP_MSDC50_0, 9),
+	GATE_IFR5(CLK_IFR_MSDC1_SRC, CLK_TOP_MSDC30_1, 10),
+	GATE_IFR5(CLK_IFR_AES_TOP0_BCLK, CLK_TOP_AXI, 16),
+	GATE_IFR5(CLK_IFR_MCU_PM_BCLK, CLK_TOP_AXI, 17),
+	GATE_IFR5(CLK_IFR_CCIF2_AP, CLK_TOP_AXI, 18),
+	GATE_IFR5(CLK_IFR_CCIF2_MD, CLK_TOP_AXI, 19),
+	GATE_IFR5(CLK_IFR_CCIF3_AP, CLK_TOP_AXI, 20),
+	GATE_IFR5(CLK_IFR_CCIF3_MD, CLK_TOP_AXI, 21),
+};
+
+MTK_GATE_CLK_TREE(ext_clock_rates, mt6765_infracfg_tree, ifr_gates);
+
+static const struct udevice_id mt6765_clk_compat[] = {
+	{
+		.compatible = "mediatek,mt6765-apmixedsys",
+		.data = (ulong)&mt6765_apmixed_tree,
+	},
+	{
+		.compatible = "mediatek,mt6765-topckgen",
+		.data = (ulong)&mt6765_topckgen_tree,
+	},
+	{
+		.compatible = "mediatek,mt6765-infracfg",
+		.data = (ulong)&mt6765_infracfg_tree,
+	},
+	{ }
+};
+
+U_BOOT_DRIVER(mt6765_clk) = {
+	.name = "mt6765-clk",
+	.id = UCLASS_CLK,
+	.of_match = mt6765_clk_compat,
+	.probe = mtk_clk_probe,
+	.priv_auto = sizeof(struct mtk_clk_priv),
+	.ops = &mtk_clk_ops,
+	.flags = DM_FLAG_PRE_RELOC,
+};
