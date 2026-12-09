@@ -39,6 +39,16 @@ config BUTTON_GPIO
 	  The GPIO driver must used driver model. Buttons are configured using
 	  the device tree.
 
+config BUTTON_MTK_KEYPAD
+	bool "MediaTek keypad"
+	depends on BUTTON
+	depends on ARCH_MEDIATEK
+	help
+	  Enable support for the keypad controller of MediaTek SoCs such as
+	  the MT6765 and MT6779. Each key of the matrix described by the
+	  linux,keymap property of the device tree is a button, labelled after
+	  its key code (e.g. "Previous", "Next", "Up" or "Down").
+
 config BUTTON_QCOM_PMIC
 	bool "Qualcomm power button"
 	depends on BUTTON
