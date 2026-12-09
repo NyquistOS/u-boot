@@ -33,6 +33,16 @@
 		reg = <0 0x40000000 0 0xc0000000>;
 	};
 
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pinctrl-names = "default";
+		pinctrl-0 = <&disp_pwm_pins>;
+		pwms = <&disp_pwm 0 39385>;
+		brightness-levels = <0 1023>;
+		num-interpolated-steps = <1023>;
+		default-brightness-level = <600>;
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 		pinctrl-names = "default";
@@ -55,6 +65,25 @@
 	};
 };
 
+&disp_pwm {
+	status = "okay";
+};
+
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "zaqe,p30-panel";
+		reg = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_pins>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+		backlight = <&backlight>;
+	};
+};
+
 &keypad {
 	pinctrl-names = "default";
 	pinctrl-0 = <&keypad_pins>;
@@ -63,6 +92,10 @@
 	linux,keymap = <MATRIX_KEY(0, 0, KEY_PREVIOUSSONG)
 			MATRIX_KEY(0, 1, KEY_NEXTSONG)>;
 	debounce-delay-ms = <32>;
+	status = "okay";
+};
+
+&mipi_tx0 {
 	status = "okay";
 };
 
@@ -120,6 +153,12 @@
 		};
 	};
 
+	disp_pwm_pins: disp-pwm-pins {
+		pins-pwm {
+			pinmux = <(MTK_PIN_NO(43) | 1)>;	/* DISP_PWM */
+		};
+	};
+
 	keypad_pins: keypad-pins {
 		pins-cols {
 			pinmux = <(MTK_PIN_NO(93) | 1)>,	/* KPCOL0 */
@@ -134,6 +173,13 @@
 			pinmux = <(MTK_PIN_NO(9) | 0)>;	/* GPIO9, GPIO mode */
 			input-enable;
 			bias-pull-up;
+		};
+	};
+
+	panel_pins: panel-pins {
+		pins-reset {
+			pinmux = <(MTK_PIN_NO(45) | 0)>;	/* GPIO45, GPIO mode */
+			output-high;
 		};
 	};
 };

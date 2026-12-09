@@ -42,8 +42,8 @@ Supported hardware
 * UART0 at 921600 baud
 * Play/Pause button (GPIO9), Previous and Next buttons (keypad KPCOL0 and
   KPCOL1) and the volume wheel (rotary encoder on GPIO11 and GPIO10)
-
-Not supported: the display.
+* The 480x854 display: ILI9806E panel on a 2-lane MIPI-DSI link (reset on
+  GPIO45), with its backlight dimmed by the display PWM (GPIO43)
 
 Do not change the configuration of GPIO145 to GPIO147: they connect the PMIC
 wrapper (PWRAP_SPI0) to the PMIC, and the board no longer boots if they are
@@ -151,6 +151,25 @@ The kernel must be gzip compressed, as on stock firmware. The load addresses
 in the boot image headers are ignored in favour of ``kernel_addr_r`` and
 ``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
 future Trusty carveout.
+
+Display
+-------
+
+The device has no accessible UART, so the console is shown on the display as
+well (``stdout`` and ``stderr`` are ``serial,vidconsole``): the U-Boot logo,
+the boot menu and the fastboot and recovery mode messages all appear on it.
+
+The frame buffer is scanned out by the overlay (OVL0) and the RDMA0 engines
+straight to DSI0, bypassing the colour engines, and the panel is set up with
+the command table of the stock boot loader. The DSI driver shuts the display
+pipeline down before the OS starts, as Linux cannot take over a running
+pipeline, so no ``simple-framebuffer`` node is passed on and the panel stays
+dark until the kernel display driver takes over.
+
+The backlight is driven by the display PWM, as in the stock kernel
+devicetree. The stock LK, however, also programs the backlight driver of a
+MediaTek MT6370 PMU over I2C; if that chip is fitted and its LED driver is
+off at reset, the backlight stays dark even though the panel is running.
 
 Boot menu
 ---------
