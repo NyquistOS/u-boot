@@ -76,6 +76,33 @@ static int dm_test_wdt_base(struct unit_test_state *uts)
 DM_TEST(dm_test_wdt_base, UTF_SCAN_PDATA | UTF_SCAN_FDT | UTF_CONSOLE);
 
 /* Test the watchdog driver get_timeout operation */
+static int dm_test_wdt_restart_all(struct unit_test_state *uts)
+{
+	struct sandbox_state *state = state_get_current();
+	struct udevice *dev;
+
+	ut_assertok(uclass_get_device_by_driver(UCLASS_WDT,
+						DM_DRIVER_GET(wdt_sandbox), &dev));
+
+	/* A stopped watchdog is left alone */
+	ut_assertok(wdt_restart_all(3000));
+	ut_asserteq(false, state->wdt.running);
+
+	ut_assertok(wdt_start(dev, 1000, 0));
+	ut_asserteq(1000, state->wdt.counter);
+	console_record_reset();
+	ut_assertok(wdt_restart_all(3000));
+	ut_asserteq(true, state->wdt.running);
+	ut_asserteq(3000, state->wdt.counter);
+	ut_assert_nextline("WDT:   Started %s with servicing every 50ms (3s timeout)",
+			   dev->name);
+	ut_assert_console_end();
+	ut_assertok(wdt_stop(dev));
+
+	return 0;
+}
+DM_TEST(dm_test_wdt_restart_all, UTF_SCAN_FDT | UTF_CONSOLE);
+
 static int dm_test_wdt_get_timeout(struct unit_test_state *uts)
 {
 	struct sandbox_state *state = state_get_current();

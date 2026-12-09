@@ -55,6 +55,15 @@ int wdt_stop(struct udevice *dev);
 int wdt_stop_all(void);
 
 /*
+ * Restart all running watchdog devices with a new timeout.
+ *
+ * @timeout_ms: New timeout, in milliseconds
+ * @return: 0 if ok, first error encountered otherwise (but wdt_start()
+ * is still called on following devices)
+ */
+int wdt_restart_all(u64 timeout_ms);
+
+/*
  * Reset the timer, typically restoring the counter to
  * the value configured by start()
  *

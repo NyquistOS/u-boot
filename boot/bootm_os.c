@@ -19,6 +19,7 @@
 #include <malloc.h>
 #include <mapmem.h>
 #include <vxworks.h>
+#include <wdt.h>
 #include <tee/optee.h>
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -581,6 +582,9 @@ __weak void board_preboot_os(void)
 
 int boot_selected_os(int state, struct bootm_info *bmi, boot_os_fn *boot_fn)
 {
+#if CONFIG_IS_ENABLED(WDT) && CONFIG_WATCHDOG_OS_TIMEOUT_MSECS
+	wdt_restart_all(CONFIG_WATCHDOG_OS_TIMEOUT_MSECS);
+#endif
 	arch_preboot_os();
 	board_preboot_os();
 

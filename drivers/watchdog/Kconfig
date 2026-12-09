@@ -40,6 +40,18 @@ config WATCHDOG_TIMEOUT_MSECS
 	help
 	  Watchdog timeout in msec
 
+config WATCHDOG_OS_TIMEOUT_MSECS
+	int "Watchdog timeout in msec handed over to the OS"
+	depends on WDT
+	default 0
+	help
+	  If not 0, every watchdog that is still running when an operating
+	  system is started from bootm is restarted with this timeout, so
+	  that the OS gets more (or less) time than U-Boot uses itself
+	  before it has to service the watchdog. Use this when the OS loads
+	  its watchdog driver late, for example as a module from an initramfs.
+	  The value is clamped to the maximum timeout of the watchdog.
+
 config HW_WATCHDOG
 	bool
 
