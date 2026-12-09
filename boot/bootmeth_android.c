@@ -819,7 +819,7 @@ static int android_apply_dtbo(struct bootflow *bflow, ulong *fdt_addrp)
 	ulong dtb_addr, dtbo_addr;
 	u32 dtb_size, dtbo_size, size;
 	char idx[11];
-	void *fdt;
+	void *fdt, *overlay;
 	int ret;
 
 	if (!fdt_addr)
@@ -843,7 +843,17 @@ static int android_apply_dtbo(struct bootflow *bflow, ulong *fdt_addrp)
 	if (ret)
 		return log_msg_ret("fdt open", -EINVAL);
 
-	ret = fdt_overlay_apply_verbose(fdt, map_sysmem(dtbo_addr, 0));
+	/*
+	 * The entries of a DTBO image are not necessarily 8-byte aligned, as
+	 * libfdt needs them to be, and applying an overlay modifies it: apply
+	 * a copy
+	 */
+	overlay = malloc(dtbo_size);
+	if (!overlay)
+		return log_msg_ret("overlay", -ENOMEM);
+	memcpy(overlay, map_sysmem(dtbo_addr, dtbo_size), dtbo_size);
+	ret = fdt_overlay_apply_verbose(fdt, overlay);
+	free(overlay);
 	if (ret)
 		return log_msg_ret("fdt overlay", -EINVAL);
 
