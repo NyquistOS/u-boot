@@ -180,6 +180,10 @@ static int ab_compare_slots(const struct slot_metadata *a,
 	if (a->priority != b->priority)
 		return b->priority - a->priority;
 
+	/* An earlier boot stage picks the first one of equal priority */
+	if (IS_ENABLED(CONFIG_ANDROID_AB_TRIES_BY_PREV_STAGE))
+		return 0;
+
 	/* Higher successful_boot value is better, in case of same priority */
 	if (a->successful_boot != b->successful_boot)
 		return b->successful_boot - a->successful_boot;
@@ -189,6 +193,28 @@ static int ab_compare_slots(const struct slot_metadata *a,
 		return b->tries_remaining - a->tries_remaining;
 
 	return 0;
+}
+
+/**
+ * ab_slot_is_bootable() - Check whether a slot can be booted
+ *
+ * @slot: The slot metadata
+ *
+ * Return: true if the slot can be booted
+ */
+static bool ab_slot_is_bootable(const struct slot_metadata *slot)
+{
+	if (slot->verity_corrupted)
+		return false;
+
+	/*
+	 * The earlier boot stage has already taken this boot's try off the
+	 * counter and zeroes the priority of the slots it gives up on.
+	 */
+	if (IS_ENABLED(CONFIG_ANDROID_AB_TRIES_BY_PREV_STAGE))
+		return slot->priority > 0;
+
+	return slot->tries_remaining || slot->successful_boot;
 }
 
 int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
@@ -273,7 +299,8 @@ int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 	 * followed by other reserved data in the same block. We select a with
 	 * the higher priority slot that
 	 *  - is not marked as corrupted and
-	 *  - either has tries_remaining > 0 or successful_boot is true.
+	 *  - either has tries_remaining > 0 or successful_boot is true
+	 *    (with ANDROID_AB_TRIES_BY_PREV_STAGE: has a non-zero priority).
 	 * If the selected slot has a false successful_boot, we also decrement
 	 * the tries_remaining until it eventually becomes unbootable because
 	 * tries_remaining reaches 0. This mechanism produces a bootloader
@@ -288,9 +315,7 @@ int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 
 	slot = -1;
 	for (i = 0; i < abc->nb_slot; ++i) {
-		if (abc->slot_info[i].verity_corrupted ||
-		    (!abc->slot_info[i].tries_remaining &&
-		     !abc->slot_info[i].successful_boot)) {
+		if (!ab_slot_is_bootable(&abc->slot_info[i])) {
 			log_debug("ANDROID: unbootable slot %d tries: %d, ",
 				  i, abc->slot_info[i].tries_remaining);
 			log_debug("corrupt: %d, ",
@@ -317,7 +342,8 @@ int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 		log_err("ANDROID: Attempting slot %c, tries remaining %d\n",
 			BOOT_SLOT_NAME(slot),
 			abc->slot_info[slot].tries_remaining);
-		if (dec_tries) {
+		if (dec_tries &&
+		    !IS_ENABLED(CONFIG_ANDROID_AB_TRIES_BY_PREV_STAGE)) {
 			abc->slot_info[slot].tries_remaining--;
 			store_needed = true;
 		}

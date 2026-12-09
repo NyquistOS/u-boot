@@ -1107,6 +1107,21 @@ config ANDROID_AB_BACKUP_OFFSET
 	  at offset 0) fails its checksum. The offset is in bytes and must be
 	  multiple of the block size.
 
+config ANDROID_AB_TRIES_BY_PREV_STAGE
+	bool "Boot attempts are counted by an earlier boot stage"
+	depends on ANDROID_AB
+	help
+	  On some SoCs an earlier boot stage already selects the A/B slot
+	  that U-Boot itself is loaded from, counts down its tries_remaining
+	  and marks a slot that runs out of tries unbootable by setting its
+	  priority to 0. The MediaTek preloader is an example.
+
+	  Enable this to boot the slot chosen by that stage: the slot with the
+	  highest non-zero priority that is not marked as corrupted, even if
+	  the attempt it just counted was its last one. U-Boot then leaves the
+	  retry counters alone, so that they are not decremented twice per
+	  boot.
+
 endmenu
 
 menu "Blob list"
