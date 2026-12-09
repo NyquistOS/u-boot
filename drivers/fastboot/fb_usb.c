@@ -27,7 +27,9 @@ int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size)
 		return ret;
 	}
 
-	fastboot_init(buf_addr, buf_size);
+	ret = fastboot_init(buf_addr, buf_size);
+	if (ret)
+		goto out_put;
 	g_dnl_clear_detach();
 
 	ret = g_dnl_register("usb_dnl_fastboot");

@@ -136,8 +136,9 @@ void fastboot_set_progress_callback(void (*progress)(const char *msg));
  *
  * @buf_addr: Pointer to download buffer, or NULL for default
  * @buf_size: Size of download buffer, or zero for default
+ * Return: 0 on success, -EFAULT if the buffer overlaps reserved memory
  */
-void fastboot_init(void *buf_addr, u32 buf_size);
+int fastboot_init(void *buf_addr, u32 buf_size);
 
 /**
  * fastboot_usb_run() - run a USB fastboot session

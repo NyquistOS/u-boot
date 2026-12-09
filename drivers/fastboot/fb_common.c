@@ -15,6 +15,8 @@
 #include <cpu_func.h>
 #include <env.h>
 #include <fastboot.h>
+#include <lmb.h>
+#include <mapmem.h>
 #include <net.h>
 #include <vsprintf.h>
 
@@ -249,8 +251,9 @@ void fastboot_set_progress_callback(void (*progress)(const char *msg))
  *
  * @buf_addr: Pointer to download buffer, or NULL for default
  * @buf_size: Size of download buffer, or zero for default
+ * Return: 0 on success, -EFAULT if the buffer overlaps reserved memory
  */
-void fastboot_init(void *buf_addr, u32 buf_size)
+int fastboot_init(void *buf_addr, u32 buf_size)
 {
 #if CONFIG_IS_ENABLED(FASTBOOT_FLASH_BLOCK)
 	if (!strcmp(CONFIG_VAL(FASTBOOT_FLASH_BLOCK_INTERFACE_NAME), "mmc"))
@@ -262,4 +265,13 @@ void fastboot_init(void *buf_addr, u32 buf_size)
 	fastboot_buf_size = buf_size ? buf_size : CONFIG_FASTBOOT_BUF_SIZE;
 	fastboot_set_progress_callback(NULL);
 
+	/* The buffer must not overlap memory reserved by U-Boot or firmware */
+	if (CONFIG_IS_ENABLED(LMB) &&
+	    lmb_read_check(map_to_sysmem(fastboot_buf_addr), fastboot_buf_size)) {
+		printf("fastboot: download buffer %p (%#x bytes) overlaps reserved memory\n",
+		       fastboot_buf_addr, fastboot_buf_size);
+		return -EFAULT;
+	}
+
+	return 0;
 }

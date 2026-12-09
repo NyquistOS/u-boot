@@ -24,7 +24,8 @@ static int do_fastboot_udp(int argc, char *const argv[],
 		return CMD_RET_FAILURE;
 	}
 
-	fastboot_init((void *)buf_addr, buf_size);
+	if (fastboot_init((void *)buf_addr, buf_size))
+		return CMD_RET_FAILURE;
 	err = net_loop(FASTBOOT_UDP);
 
 	if (err < 0) {
@@ -45,7 +46,8 @@ static int do_fastboot_tcp(int argc, char *const argv[],
 		return CMD_RET_FAILURE;
 	}
 
-	fastboot_init((void *)buf_addr, buf_size);
+	if (fastboot_init((void *)buf_addr, buf_size))
+		return CMD_RET_FAILURE;
 	err = net_loop(FASTBOOT_TCP);
 
 	if (err < 0) {
