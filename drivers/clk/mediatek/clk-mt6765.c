@@ -748,6 +748,52 @@ static const struct mtk_gate ifr_gates[] = {
 
 MTK_GATE_CLK_TREE(ext_clock_rates, mt6765_infracfg_tree, ifr_gates);
 
+/* mmsys */
+static const struct mtk_gate_regs mm_cg_regs = {
+	.set_ofs = 0x104,
+	.clr_ofs = 0x108,
+	.sta_ofs = 0x100,
+};
+
+#define GATE_MM(_id, _parent, _shift)					\
+	GATE_FLAGS(_id, _parent, &mm_cg_regs, _shift,			\
+		   CLK_GATE_SETCLR | CLK_PARENT_TOPCKGEN)
+
+static const struct mtk_gate mm_gates[] = {
+	GATE_MM(CLK_MM_MDP_RDMA0, CLK_TOP_MM, 0),
+	GATE_MM(CLK_MM_MDP_CCORR0, CLK_TOP_MM, 1),
+	GATE_MM(CLK_MM_MDP_RSZ0, CLK_TOP_MM, 2),
+	GATE_MM(CLK_MM_MDP_RSZ1, CLK_TOP_MM, 3),
+	GATE_MM(CLK_MM_MDP_TDSHP0, CLK_TOP_MM, 4),
+	GATE_MM(CLK_MM_MDP_WROT0, CLK_TOP_MM, 5),
+	GATE_MM(CLK_MM_MDP_WDMA0, CLK_TOP_MM, 6),
+	GATE_MM(CLK_MM_DISP_OVL0, CLK_TOP_MM, 7),
+	GATE_MM(CLK_MM_DISP_OVL0_2L, CLK_TOP_MM, 8),
+	GATE_MM(CLK_MM_DISP_RSZ0, CLK_TOP_MM, 9),
+	GATE_MM(CLK_MM_DISP_RDMA0, CLK_TOP_MM, 10),
+	GATE_MM(CLK_MM_DISP_WDMA0, CLK_TOP_MM, 11),
+	GATE_MM(CLK_MM_DISP_COLOR0, CLK_TOP_MM, 12),
+	GATE_MM(CLK_MM_DISP_CCORR0, CLK_TOP_MM, 13),
+	GATE_MM(CLK_MM_DISP_AAL0, CLK_TOP_MM, 14),
+	GATE_MM(CLK_MM_DISP_GAMMA0, CLK_TOP_MM, 15),
+	GATE_MM(CLK_MM_DISP_DITHER0, CLK_TOP_MM, 16),
+	GATE_MM(CLK_MM_DSI0, CLK_TOP_MM, 17),
+	GATE_MM(CLK_MM_FAKE_ENG, CLK_TOP_MM, 18),
+	GATE_MM(CLK_MM_SMI_COMMON, CLK_TOP_MM, 19),
+	GATE_MM(CLK_MM_SMI_LARB0, CLK_TOP_MM, 20),
+	GATE_MM(CLK_MM_SMI_COMM0, CLK_TOP_MM, 21),
+	GATE_MM(CLK_MM_SMI_COMM1, CLK_TOP_MM, 22),
+	GATE_MM(CLK_MM_CAM_MDP, CLK_TOP_MM, 23),
+	GATE_MM(CLK_MM_SMI_IMG, CLK_TOP_MM, 24),
+	GATE_MM(CLK_MM_SMI_CAM, CLK_TOP_MM, 25),
+	GATE_MM(CLK_MM_IMG_DL_RELAY, CLK_TOP_MM, 26),
+	GATE_MM(CLK_MM_IMG_DL_ASYNC_TOP, CLK_TOP_MM, 27),
+	GATE_MM(CLK_MM_DIG_DSI, CLK_TOP_MM, 28),
+	GATE_MM(CLK_MM_F26M_HRTWT, CLK_TOP_F_F26M, 29),
+};
+
+MTK_GATE_CLK_TREE(ext_clock_rates, mt6765_mmsys_tree, mm_gates);
+
 static const struct udevice_id mt6765_clk_compat[] = {
 	{
 		.compatible = "mediatek,mt6765-apmixedsys",
@@ -760,6 +806,10 @@ static const struct udevice_id mt6765_clk_compat[] = {
 	{
 		.compatible = "mediatek,mt6765-infracfg",
 		.data = (ulong)&mt6765_infracfg_tree,
+	},
+	{
+		.compatible = "mediatek,mt6765-mmsys",
+		.data = (ulong)&mt6765_mmsys_tree,
 	},
 	{ }
 };
