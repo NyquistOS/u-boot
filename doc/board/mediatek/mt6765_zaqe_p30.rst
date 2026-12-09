@@ -107,9 +107,12 @@ To enter fastboot mode, hold Play/Pause while powering on, or run
 ``fastboot reboot bootloader``. The fastboot buffer is 256 MiB at
 0x58000000.
 
-The watchdog started by the preloader keeps running. U-Boot services it and
-leaves it running with a 15 second timeout when it starts the kernel (stock
-LK used 30 seconds), so the kernel must start servicing it within that time.
+The watchdog started by the preloader keeps running. U-Boot services it with
+a 15 second timeout and, right before it starts the kernel, restarts it with
+the timeout set by ``CONFIG_WATCHDOG_OS_TIMEOUT_MSECS`` (30 seconds, as stock
+LK did; the hardware allows up to 31.98 seconds). The kernel must start
+servicing it within that time; with a GKI kernel the MediaTek watchdog driver
+is a module, so it has to be loaded from the first stage ramdisk.
 
 What the MediaTek BSP kernel expects from LK
 --------------------------------------------
