@@ -407,6 +407,8 @@ static const struct mtk_musb_config mt8518_cfg = {
 };
 
 static const struct udevice_id mtk_musb_ids[] = {
+	{ .compatible = "mediatek,mt6765-musb",
+	  .data = (ulong)&mt8518_cfg },
 	{ .compatible = "mediatek,mt8518-musb",
 	  .data = (ulong)&mt8518_cfg },
 	{ }
