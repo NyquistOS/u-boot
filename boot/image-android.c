@@ -389,7 +389,7 @@ int android_image_get_kernel(const void *hdr,
 	comp = android_image_get_kcomp(hdr, vendor_boot_img);
 
 	kernel_addr = android_image_get_kernel_addr(&img_data, comp);
-	ihdr = (const struct legacy_img_hdr *)img_data.kernel_ptr;
+	ihdr = map_sysmem(img_data.kernel_ptr, sizeof(*ihdr));
 
 	/*
 	 * Not all Android tools use the id field for signing the image with
@@ -447,7 +447,7 @@ int android_image_get_kernel(const void *hdr,
 
 	if (os_data) {
 		if (image_get_magic(ihdr) == IH_MAGIC) {
-			*os_data = image_get_data(ihdr);
+			*os_data = map_to_sysmem((void *)image_get_data(ihdr));
 		} else {
 			*os_data = img_data.kernel_ptr;
 		}
@@ -508,7 +508,7 @@ ulong android_image_get_kcomp(const void *hdr,
 	if (!android_image_get_data(hdr, vendor_boot_img, &img_data))
 		return -EINVAL;
 
-	p = (const void *)img_data.kernel_ptr;
+	p = map_sysmem(img_data.kernel_ptr, sizeof(struct legacy_img_hdr));
 	if (image_get_magic((struct legacy_img_hdr *)p) == IH_MAGIC)
 		return image_get_comp((struct legacy_img_hdr *)p);
 	else if (get_unaligned_le32(p) == LZ4F_MAGIC)
@@ -725,7 +725,8 @@ int android_image_get_ramdisk(const void *hdr, const void *vendor_boot_img,
 		} else {
 			ramdisk_ptr = img_data.ramdisk_addr;
 			*rd_data = ramdisk_ptr;
-			memcpy((void *)(ramdisk_ptr), (void *)img_data.ramdisk_ptr,
+			memcpy(map_sysmem(ramdisk_ptr, img_data.ramdisk_size),
+			       map_sysmem(img_data.ramdisk_ptr, img_data.ramdisk_size),
 			       img_data.ramdisk_size);
 		}
 	}

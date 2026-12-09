@@ -573,7 +573,8 @@ int boot_get_fdt(void *buf, const char *select, uint arch,
 		}
 #ifdef CONFIG_ANDROID_BOOT_IMAGE
 	} else if (genimg_get_format(buf) == IMAGE_FORMAT_ANDROID) {
-		void *hdr = buf;
+		/* The Android image functions take unmapped addresses */
+		void *hdr = (void *)(ulong)map_to_sysmem(buf);
 		ulong		fdt_data, fdt_len;
 		u32			fdt_size, dtb_idx;
 		/*
@@ -588,8 +589,8 @@ int boot_get_fdt(void *buf, const char *select, uint arch,
 
 			debug("## Using FDT in Android image dtb area with idx %u\n", dtb_idx);
 		} else if (!android_image_get_second(hdr, &fdt_data, &fdt_len) &&
-			!fdt_check_header((char *)fdt_data)) {
-			fdt_blob = (char *)fdt_data;
+			!fdt_check_header(map_sysmem(fdt_data, 0))) {
+			fdt_blob = map_sysmem(fdt_data, 0);
 			if (fdt_totalsize(fdt_blob) != fdt_len)
 				goto error;
 

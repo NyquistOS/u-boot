@@ -406,26 +406,20 @@ static int select_ramdisk(struct bootm_headers *images, const char *select, u8 a
 	case IMAGE_FORMAT_ANDROID:
 		if (IS_ENABLED(CONFIG_ANDROID_BOOT_IMAGE)) {
 			int ret;
+
+			/* The Android image functions take unmapped addresses */
 			if (IS_ENABLED(CONFIG_CMD_ABOOTIMG)) {
-				ulong boot_img = get_abootimg_addr();
-				ulong init_boot_img = get_ainit_bootimg_addr();
-				void *vendor_boot_img = map_sysmem(get_avendor_bootimg_addr(), 0);
-				void *ramdisk_img;
+				ulong ramdisk_img = get_ainit_bootimg_addr();
 
-				if (init_boot_img == -1)
-					ramdisk_img = map_sysmem(boot_img, 0);
-				else
-					ramdisk_img = map_sysmem(init_boot_img, 0);
+				if (ramdisk_img == -1)
+					ramdisk_img = get_abootimg_addr();
 
-				ret = android_image_get_ramdisk(ramdisk_img, vendor_boot_img,
+				ret = android_image_get_ramdisk((void *)ramdisk_img,
+								(void *)get_avendor_bootimg_addr(),
 								rd_datap, rd_lenp);
-				unmap_sysmem(vendor_boot_img);
-				unmap_sysmem(ramdisk_img);
 			} else {
-				void *ptr = map_sysmem(images->os.start, 0);
-
-				ret = android_image_get_ramdisk(ptr, NULL, rd_datap, rd_lenp);
-				unmap_sysmem(ptr);
+				ret = android_image_get_ramdisk((void *)images->os.start,
+								NULL, rd_datap, rd_lenp);
 			}
 
 			if (ret == -ENOENT)
