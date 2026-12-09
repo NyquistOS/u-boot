@@ -42,6 +42,23 @@ It can also be used to compile sandbox:
     make HOSTCC=clang sandbox_defconfig
     make HOSTCC=clang CC=clang -j8
 
+LLVM toolchain
+--------------
+
+As in Linux, ``LLVM=1`` builds with the LLVM tools only: clang as compiler
+(also for the host tools) and assembler, ``ld.lld`` as linker and the
+``llvm-*`` binary utilities. No GNU binutils are needed; ``CROSS_COMPILE`` only
+selects the target passed to clang. ``LLVM`` can also name the directory
+holding the tools (``LLVM=/path/to/llvm/bin/``, with the trailing slash) or a
+version suffix (``LLVM=-18``). ``LLVM_IAS=0`` uses ``$(CROSS_COMPILE)as``
+instead of the integrated assembler, and ``LLVM_IAS=1`` uses the integrated
+assembler without ``LLVM=1``.
+
+.. code-block:: bash
+
+    make LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- qemu_arm64_defconfig
+    make LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- -j8
+
 
 FreeBSD 11
 ----------
