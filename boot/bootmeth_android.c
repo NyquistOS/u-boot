@@ -29,6 +29,7 @@
 #define BCB_FIELD_COMMAND_SZ 32
 #define BOOT_PART_NAME "boot"
 #define VENDOR_BOOT_PART_NAME "vendor_boot"
+#define INIT_BOOT_PART_NAME "init_boot"
 #define SLOT_LEN 2
 
 /**
@@ -47,11 +48,15 @@ struct android_priv {
 	u32 header_version;
 	u32 boot_img_size;
 	u32 vendor_boot_img_size;
-	/* Where boot and vendor_boot were loaded, and the partition sizes */
+	/* 0 if there is no init_boot image */
+	u32 init_boot_img_size;
+	/* Where the images were loaded, and the partition sizes */
 	ulong boot_addr;
 	ulong boot_part_size;
 	ulong vendor_boot_addr;
 	ulong vendor_boot_part_size;
+	ulong init_boot_addr;
+	ulong init_boot_part_size;
 };
 
 static int android_check(struct udevice *dev, struct bootflow_iter *iter)
@@ -70,7 +75,20 @@ static int android_check(struct udevice *dev, struct bootflow_iter *iter)
 	return 0;
 }
 
-static int scan_boot_part(struct udevice *blk, struct android_priv *priv)
+/**
+ * scan_boot_img_part() - Read the header of a boot or init_boot image
+ *
+ * @blk: Block device to read
+ * @name: Partition name, without the slot suffix
+ * @slot: Nul-terminated slot suffix ("a\0" or "b\0"), or NULL
+ * @img_size: Returns the size of the image
+ * @header_version: Returns the version of the image header
+ * Return: 0 if OK, -ENOENT if the partition holds no image, other negative
+ *	   errno on failure.
+ */
+static int scan_boot_img_part(struct udevice *blk, const char *name,
+			      const char *slot, u32 *img_size,
+			      u32 *header_version)
 {
 	struct blk_desc *desc = dev_get_uclass_plat(blk);
 	struct disk_partition partition;
@@ -79,10 +97,10 @@ static int scan_boot_part(struct udevice *blk, struct android_priv *priv)
 	char *buf;
 	int ret;
 
-	if (priv->slot)
-		sprintf(partname, BOOT_PART_NAME "_%s", priv->slot);
+	if (slot)
+		snprintf(partname, sizeof(partname), "%s_%s", name, slot);
 	else
-		sprintf(partname, BOOT_PART_NAME);
+		snprintf(partname, sizeof(partname), "%s", name);
 
 	ret = part_get_info_by_name(desc, partname, &partition);
 	if (ret < 0)
@@ -105,16 +123,56 @@ static int scan_boot_part(struct udevice *blk, struct android_priv *priv)
 		return log_msg_ret("header", -ENOENT);
 	}
 
-	if (!android_image_get_bootimg_size(buf, &priv->boot_img_size)) {
+	if (!android_image_get_bootimg_size(buf, img_size)) {
 		free(buf);
 		return log_msg_ret("get bootimg size", -EINVAL);
 	}
 
-	priv->header_version = ((struct andr_boot_img_hdr_v0 *)buf)->header_version;
+	*header_version = ((struct andr_boot_img_hdr_v0 *)buf)->header_version;
 
 	free(buf);
 
 	return 0;
+}
+
+static int scan_boot_part(struct udevice *blk, struct android_priv *priv)
+{
+	return scan_boot_img_part(blk, BOOT_PART_NAME, priv->slot,
+				  &priv->boot_img_size, &priv->header_version);
+}
+
+/*
+ * From boot image header version 4 on, the generic ramdisk may be in an
+ * init_boot partition instead of the boot partition. It is optional.
+ */
+static int scan_init_boot_part(struct udevice *blk, struct android_priv *priv)
+{
+	struct blk_desc *desc = dev_get_uclass_plat(blk);
+	struct disk_partition partition;
+	char partname[PART_NAME_LEN];
+	u32 version;
+	int ret;
+
+	priv->init_boot_img_size = 0;
+
+	if (priv->slot)
+		snprintf(partname, sizeof(partname), INIT_BOOT_PART_NAME "_%s",
+			 priv->slot);
+	else
+		snprintf(partname, sizeof(partname), INIT_BOOT_PART_NAME);
+
+	if (part_get_info_by_name(desc, partname, &partition) < 0)
+		return 0;
+
+	ret = scan_boot_img_part(blk, INIT_BOOT_PART_NAME, priv->slot,
+				 &priv->init_boot_img_size, &version);
+	if (ret == -ENOENT) {
+		log_debug("%s holds no image\n", partname);
+		priv->init_boot_img_size = 0;
+		return 0;
+	}
+
+	return ret;
 }
 
 static int scan_vendor_boot_part(struct udevice *blk, struct android_priv *priv)
@@ -303,6 +361,14 @@ static int android_read_bootflow(struct udevice *dev, struct bootflow *bflow)
 		}
 	}
 
+	if (priv->header_version >= 4) {
+		ret = scan_init_boot_part(bflow->blk, priv);
+		if (ret < 0) {
+			log_debug("scan init_boot failed: err=%d\n", ret);
+			goto free_priv;
+		}
+	}
+
 	/*
 	 * Ignoring return code for the following configurations:
 	 * these are not mandatory for booting.
@@ -441,7 +507,7 @@ static int run_avb_verification(struct bootflow *bflow)
 {
 	struct blk_desc *desc = dev_get_uclass_plat(bflow->blk);
 	struct android_priv *priv = bflow->bootmeth_priv;
-	const char * const requested_partitions[] = {"boot", "vendor_boot", NULL};
+	const char *requested_partitions[4] = {"boot", "vendor_boot"};
 	struct AvbOps *avb_ops;
 	AvbSlotVerifyResult result;
 	AvbSlotVerifyData *out_data = NULL;
@@ -484,6 +550,19 @@ static int run_avb_verification(struct bootflow *bflow)
 			ret = log_msg_ret("avb preload vendor_boot", ret);
 			goto out;
 		}
+	}
+	if (priv->init_boot_img_size) {
+		snprintf(partname, sizeof(partname), INIT_BOOT_PART_NAME "%s",
+			 slot_suffix);
+		ret = avb_ops_add_preloaded(avb_ops, partname,
+					    map_sysmem(priv->init_boot_addr, 0),
+					    priv->init_boot_img_size,
+					    priv->init_boot_part_size);
+		if (ret) {
+			ret = log_msg_ret("avb preload init_boot", ret);
+			goto out;
+		}
+		requested_partitions[2] = INIT_BOOT_PART_NAME;
 	}
 
 	ret = avb_ops->read_is_device_unlocked(avb_ops, &unlocked);
@@ -601,6 +680,7 @@ static int boot_android_normal(struct bootflow *bflow)
 	int ret;
 	ulong loadaddr = env_get_hex("loadaddr", 0);
 	ulong vloadaddr = env_get_hex("vendor_boot_comp_addr_r", 0);
+	ulong iloadaddr = env_get_hex("init_boot_addr_r", 0);
 
 	/*
 	 * Load the images first and verify them in place: libavb hashes these
@@ -622,6 +702,20 @@ static int boot_android_normal(struct bootflow *bflow)
 		priv->vendor_boot_addr = vloadaddr;
 	}
 
+	if (priv->init_boot_img_size) {
+		if (!iloadaddr)
+			return log_msg_ret("init_boot_addr_r", -EINVAL);
+
+		ret = read_slotted_partition(desc, INIT_BOOT_PART_NAME,
+					     priv->slot,
+					     priv->init_boot_img_size,
+					     iloadaddr,
+					     &priv->init_boot_part_size);
+		if (ret < 0)
+			return log_msg_ret("read init_boot", ret);
+		priv->init_boot_addr = iloadaddr;
+	}
+
 	ret = run_avb_verification(bflow);
 	if (ret < 0)
 		return log_msg_ret("avb", ret);
@@ -633,6 +727,7 @@ static int boot_android_normal(struct bootflow *bflow)
 
 	if (priv->header_version >= 3)
 		set_avendor_bootimg_addr(vloadaddr);
+	set_ainit_bootimg_addr(priv->init_boot_img_size ? iloadaddr : -1);
 	set_abootimg_addr(loadaddr);
 
 	if (priv->slot)

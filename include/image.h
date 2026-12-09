@@ -2254,6 +2254,13 @@ void set_abootimg_addr(ulong addr);
 ulong get_ainit_bootimg_addr(void);
 
 /**
+ * set_ainit_bootimg_addr() - Set Android init boot image address
+ *
+ * @addr: Android init boot image address, or -1 if there is none
+ */
+void set_ainit_bootimg_addr(ulong addr);
+
+/**
  * get_avendor_bootimg_addr() - Get Android vendor boot image address
  *
  * Return: Android vendor boot image address

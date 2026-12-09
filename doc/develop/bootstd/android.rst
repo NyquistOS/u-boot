@@ -33,6 +33,10 @@ When both the *boot mode* and the *slot suffix* are known, the bootflow is creat
 
 When the bootflow is booted, the bootmeth reads the kernel, the boot arguments and
 the vendor ramdisk.
+The ``boot`` image is loaded at ``loadaddr`` and the ``vendor_boot`` image at
+``vendor_boot_comp_addr_r``. From boot image header version 4 on, the generic
+ramdisk may be in an ``init_boot`` partition instead: if that partition holds an
+image, it is loaded at ``init_boot_addr_r`` and its ramdisk is used.
 It then boots the kernel using bootm. The relevant devicetree blob is extracted
 from the ``boot`` partition based on the ``adtb_idx`` environment variable.
 
