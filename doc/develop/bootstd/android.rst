@@ -40,5 +40,11 @@ image, it is loaded at ``init_boot_addr_r`` and its ramdisk is used.
 It then boots the kernel using bootm. The relevant devicetree blob is extracted
 from the ``boot`` partition based on the ``adtb_idx`` environment variable.
 
+If ``CONFIG_OF_LIBFDT_OVERLAY`` is enabled and a ``dtbo`` partition holds an
+Android DTBO image, that image is loaded at ``dtbo_addr_r`` and verified along
+with the boot images. The devicetree blob is then copied to ``fdt_addr_r``, the
+DTBO entry selected by the ``adtbo_idx`` environment variable (0 by default) is
+applied to it, and ``androidboot.dtbo_idx`` tells Android which entry that was.
+
 The compatible string "u-boot,android" is used for the driver. It is present
 if `CONFIG_BOOTMETH_ANDROID` is enabled.

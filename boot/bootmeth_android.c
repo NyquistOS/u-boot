@@ -18,18 +18,24 @@
 #include <bootm.h>
 #include <bootmeth.h>
 #include <dm.h>
+#include <dt_table.h>
 #include <env.h>
+#include <fdt_support.h>
 #include <image.h>
+#include <image-android-dt.h>
 #include <malloc.h>
 #include <mapmem.h>
 #include <part.h>
 #include <version.h>
+#include <linux/libfdt.h>
+#include <linux/sizes.h>
 #include "bootmeth_android.h"
 
 #define BCB_FIELD_COMMAND_SZ 32
 #define BOOT_PART_NAME "boot"
 #define VENDOR_BOOT_PART_NAME "vendor_boot"
 #define INIT_BOOT_PART_NAME "init_boot"
+#define DTBO_PART_NAME "dtbo"
 #define SLOT_LEN 2
 
 /**
@@ -50,6 +56,8 @@ struct android_priv {
 	u32 vendor_boot_img_size;
 	/* 0 if there is no init_boot image */
 	u32 init_boot_img_size;
+	/* 0 if there is no DTBO image to apply */
+	u32 dtbo_img_size;
 	/* Where the images were loaded, and the partition sizes */
 	ulong boot_addr;
 	ulong boot_part_size;
@@ -57,6 +65,8 @@ struct android_priv {
 	ulong vendor_boot_part_size;
 	ulong init_boot_addr;
 	ulong init_boot_part_size;
+	ulong dtbo_addr;
+	ulong dtbo_part_size;
 };
 
 static int android_check(struct udevice *dev, struct bootflow_iter *iter)
@@ -220,6 +230,56 @@ static int scan_vendor_boot_part(struct udevice *blk, struct android_priv *priv)
 	return 0;
 }
 
+/*
+ * Device-specific overlays for the devicetree of the boot images are kept in
+ * a dtbo partition, in the Android DTBO image format. It is optional.
+ */
+static int scan_dtbo_part(struct udevice *blk, struct android_priv *priv)
+{
+	struct blk_desc *desc = dev_get_uclass_plat(blk);
+	struct disk_partition partition;
+	char partname[PART_NAME_LEN];
+	struct dt_table_header *hdr;
+	ulong num_blks;
+	int ret = 0;
+
+	priv->dtbo_img_size = 0;
+
+	if (!CONFIG_IS_ENABLED(OF_LIBFDT_OVERLAY))
+		return 0;
+
+	if (priv->slot)
+		snprintf(partname, sizeof(partname), DTBO_PART_NAME "_%s",
+			 priv->slot);
+	else
+		snprintf(partname, sizeof(partname), DTBO_PART_NAME);
+
+	if (part_get_info_by_name(desc, partname, &partition) < 0)
+		return 0;
+
+	num_blks = DIV_ROUND_UP(sizeof(*hdr), desc->blksz);
+	hdr = malloc(num_blks * desc->blksz);
+	if (!hdr)
+		return log_msg_ret("buf", -ENOMEM);
+
+	if (blk_read(blk, partition.start, num_blks, hdr) != num_blks) {
+		ret = log_msg_ret("part read", -EIO);
+		goto out;
+	}
+
+	if (fdt32_to_cpu(hdr->magic) != DT_TABLE_MAGIC) {
+		log_debug("%s holds no DTBO image\n", partname);
+		goto out;
+	}
+
+	priv->dtbo_img_size = fdt32_to_cpu(hdr->total_size);
+
+out:
+	free(hdr);
+
+	return ret;
+}
+
 static int android_read_slot_from_bcb(struct bootflow *bflow, bool decrement)
 {
 	struct blk_desc *desc = dev_get_uclass_plat(bflow->blk);
@@ -369,6 +429,12 @@ static int android_read_bootflow(struct udevice *dev, struct bootflow *bflow)
 		}
 	}
 
+	ret = scan_dtbo_part(bflow->blk, priv);
+	if (ret < 0) {
+		log_debug("scan dtbo failed: err=%d\n", ret);
+		goto free_priv;
+	}
+
 	/*
 	 * Ignoring return code for the following configurations:
 	 * these are not mandatory for booting.
@@ -507,7 +573,8 @@ static int run_avb_verification(struct bootflow *bflow)
 {
 	struct blk_desc *desc = dev_get_uclass_plat(bflow->blk);
 	struct android_priv *priv = bflow->bootmeth_priv;
-	const char *requested_partitions[4] = {"boot", "vendor_boot"};
+	const char *requested_partitions[5] = {"boot", "vendor_boot"};
+	int num_requested = 2;
 	struct AvbOps *avb_ops;
 	AvbSlotVerifyResult result;
 	AvbSlotVerifyData *out_data = NULL;
@@ -562,7 +629,20 @@ static int run_avb_verification(struct bootflow *bflow)
 			ret = log_msg_ret("avb preload init_boot", ret);
 			goto out;
 		}
-		requested_partitions[2] = INIT_BOOT_PART_NAME;
+		requested_partitions[num_requested++] = INIT_BOOT_PART_NAME;
+	}
+	if (priv->dtbo_img_size) {
+		snprintf(partname, sizeof(partname), DTBO_PART_NAME "%s",
+			 slot_suffix);
+		ret = avb_ops_add_preloaded(avb_ops, partname,
+					    map_sysmem(priv->dtbo_addr, 0),
+					    priv->dtbo_img_size,
+					    priv->dtbo_part_size);
+		if (ret) {
+			ret = log_msg_ret("avb preload dtbo", ret);
+			goto out;
+		}
+		requested_partitions[num_requested++] = DTBO_PART_NAME;
 	}
 
 	ret = avb_ops->read_is_device_unlocked(avb_ops, &unlocked);
@@ -642,6 +722,68 @@ static int run_avb_verification(struct bootflow *bflow)
 }
 #endif /* AVB_VERIFY */
 
+/**
+ * android_apply_dtbo() - Build the devicetree for the kernel
+ *
+ * Copy the devicetree selected by the adtb_idx environment variable out of
+ * the boot images to fdt_addr_r and apply the entry of the DTBO image
+ * selected by adtbo_idx to it, then tell Android which entry was applied.
+ *
+ * @bflow: Bootflow being booted
+ * @fdt_addrp: Returns the address of the devicetree
+ * Return: 0 if OK, negative errno on failure
+ */
+static int android_apply_dtbo(struct bootflow *bflow, ulong *fdt_addrp)
+{
+	struct android_priv *priv = bflow->bootmeth_priv;
+	ulong fdt_addr = env_get_hex("fdt_addr_r", 0);
+	u32 dtb_idx = env_get_ulong("adtb_idx", 10, 0);
+	u32 dtbo_idx = env_get_ulong("adtbo_idx", 10, 0);
+	ulong vendor_boot_addr = -1;
+	ulong dtb_addr, dtbo_addr;
+	u32 dtb_size, dtbo_size, size;
+	char idx[11];
+	void *fdt;
+	int ret;
+
+	if (!fdt_addr)
+		return log_msg_ret("fdt_addr_r", -EINVAL);
+
+	if (priv->header_version >= 3)
+		vendor_boot_addr = priv->vendor_boot_addr;
+
+	if (!android_image_get_dtb_by_index(priv->boot_addr, vendor_boot_addr,
+					    dtb_idx, &dtb_addr, &dtb_size))
+		return log_msg_ret("dtb", -ENOENT);
+
+	if (!android_dt_get_fdt_by_index(priv->dtbo_addr, dtbo_idx,
+					 &dtbo_addr, &dtbo_size))
+		return log_msg_ret("dtbo entry", -ENOENT);
+
+	/* Leave room for what the overlay adds */
+	size = ALIGN(dtb_size + dtbo_size, SZ_4K) + SZ_64K;
+	fdt = map_sysmem(fdt_addr, size);
+	ret = fdt_open_into(map_sysmem(dtb_addr, 0), fdt, size);
+	if (ret)
+		return log_msg_ret("fdt open", -EINVAL);
+
+	ret = fdt_overlay_apply_verbose(fdt, map_sysmem(dtbo_addr, 0));
+	if (ret)
+		return log_msg_ret("fdt overlay", -EINVAL);
+
+	fdt_pack(fdt);
+
+	snprintf(idx, sizeof(idx), "%u", dtbo_idx);
+	ret = bootflow_cmdline_set_arg(bflow, "androidboot.dtbo_idx", idx,
+				       false);
+	if (ret < 0)
+		return log_msg_ret("dtbo_idx", ret);
+
+	*fdt_addrp = fdt_addr;
+
+	return 0;
+}
+
 static int append_bootargs_to_cmdline(struct bootflow *bflow)
 {
 	char *bootargs;
@@ -681,6 +823,8 @@ static int boot_android_normal(struct bootflow *bflow)
 	ulong loadaddr = env_get_hex("loadaddr", 0);
 	ulong vloadaddr = env_get_hex("vendor_boot_comp_addr_r", 0);
 	ulong iloadaddr = env_get_hex("init_boot_addr_r", 0);
+	ulong dtbo_loadaddr = env_get_hex("dtbo_addr_r", 0);
+	ulong fdt_addr = 0;
 
 	/*
 	 * Load the images first and verify them in place: libavb hashes these
@@ -716,6 +860,18 @@ static int boot_android_normal(struct bootflow *bflow)
 		priv->init_boot_addr = iloadaddr;
 	}
 
+	if (priv->dtbo_img_size) {
+		if (!dtbo_loadaddr)
+			return log_msg_ret("dtbo_addr_r", -EINVAL);
+
+		ret = read_slotted_partition(desc, DTBO_PART_NAME, priv->slot,
+					     priv->dtbo_img_size, dtbo_loadaddr,
+					     &priv->dtbo_part_size);
+		if (ret < 0)
+			return log_msg_ret("read dtbo", ret);
+		priv->dtbo_addr = dtbo_loadaddr;
+	}
+
 	ret = run_avb_verification(bflow);
 	if (ret < 0)
 		return log_msg_ret("avb", ret);
@@ -730,6 +886,12 @@ static int boot_android_normal(struct bootflow *bflow)
 	set_ainit_bootimg_addr(priv->init_boot_img_size ? iloadaddr : -1);
 	set_abootimg_addr(loadaddr);
 
+	if (CONFIG_IS_ENABLED(OF_LIBFDT_OVERLAY) && priv->dtbo_img_size) {
+		ret = android_apply_dtbo(bflow, &fdt_addr);
+		if (ret < 0)
+			return log_msg_ret("apply dtbo", ret);
+	}
+
 	if (priv->slot)
 		free(priv->slot);
 
@@ -737,7 +899,7 @@ static int boot_android_normal(struct bootflow *bflow)
 	if (ret < 0)
 		return log_msg_ret("bootargs append", ret);
 
-	ret = bootm_boot_start(loadaddr, 0, bflow->cmdline);
+	ret = bootm_boot_start(loadaddr, fdt_addr, bflow->cmdline);
 
 	return log_msg_ret("boot", ret);
 }
