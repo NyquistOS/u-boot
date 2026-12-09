@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * ZAQE P30 portable audio player
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "mt6765.dtsi"
+
+/ {
+	model = "ZAQE P30";
+	compatible = "zaqe,p30", "mediatek,mt6765";
+
+	aliases {
+		mmc0 = &mmc0;
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:921600n8";
+	};
+
+	/*
+	 * Units with 3 GiB and 4 GiB of DRAM exist. The real size is passed
+	 * on by BL31; this is only used if that information is missing.
+	 */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0xc0000000>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&media_keys_pins>;
+
+		key-play-pause {
+			label = "Play/Pause";
+			gpios = <&pio 9 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_PLAYPAUSE>;
+			debounce-interval = <50>;
+		};
+	};
+};
+
+&mmc0 {
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	cap-mmc-highspeed;
+	cap-mmc-hw-reset;
+	mmc-hs200-1_8v;
+	non-removable;
+	no-sd;
+	no-sdio;
+	status = "okay";
+};
+
+&pio {
+	media_keys_pins: media-keys-pins {
+		pins-play-pause {
+			pinmux = <(MTK_PIN_NO(9) | 0)>;	/* GPIO9, GPIO mode */
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&usb {
+	dr_mode = "peripheral";
+	status = "okay";
+};

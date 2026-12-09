@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * U-Boot additions for the MediaTek MT6765
+ */
+
+/ {
+	binman {
+		/*
+		 * The MediaTek preloader loads the lk_a / lk_b partition. A
+		 * load address of 0xffffffff in the header makes it use its
+		 * default (0x48000000); an explicit address in that range
+		 * trips its overlap check.
+		 */
+		filename = "u-boot-lk.img";
+
+		mkimage {
+			args = "-T", "mtk_image", "-a", "0xffffffff",
+			       "-n", "lk=1;lkname=lk";
+
+			u-boot {
+			};
+		};
+	};
+};
+
+&apmixedsys {
+	bootph-all;
+};
+
+&infracfg {
+	bootph-all;
+};
+
+&topckgen {
+	bootph-all;
+};
+
+&uart0 {
+	bootph-all;
+};
