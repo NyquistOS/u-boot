@@ -149,6 +149,7 @@ static int mtk_smi_common_probe(struct udevice *dev)
 }
 
 static const struct udevice_id mtk_smi_common_ids[] = {
+	{ .compatible = "mediatek,mt6765-smi-common" },
 	{ .compatible = "mediatek,mt8189-smi-common" },
 	{ .compatible = "mediatek,mt8365-smi-common" },
 	{ .compatible = "mediatek,mt8366-smi-common" },
@@ -270,9 +271,13 @@ static int mtk_smi_larb_probe(struct udevice *dev)
 /*
  * The MT8365 larbs also carry the generic mediatek,mt8186-smi-larb
  * compatible, which is the one matched here. The MT8366 ones only have
- * their own, as that SoC is not upstream yet.
+ * their own, as that SoC is not upstream yet, and so do the MT6765 ones,
+ * which need no secure configuration either.
  */
 static const struct udevice_id mtk_smi_larb_ids[] = {
+	{
+		.compatible = "mediatek,mt6765-smi-larb",
+	},
 	{
 		.compatible = "mediatek,mt8186-smi-larb",
 	},
