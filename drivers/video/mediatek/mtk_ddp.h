@@ -12,6 +12,15 @@
 #include <linux/types.h>
 
 /**
+ * mt6765_ddp_ovl_to_dsi() - route the MT6765 mmsys muxes from the OVL to the DSI
+ * @mmsys_base: mmsys config register window
+ *
+ * Go straight from the rdma to the DSI, without the color, ccorr, aal,
+ * gamma and dither blocks.
+ */
+void mt6765_ddp_ovl_to_dsi(void __iomem *mmsys_base);
+
+/**
  * mt8365_ddp_ovl_to_dsi() - route the MT8365 mmsys muxes from the OVL to the DSI
  * @mmsys_base: mmsys config register window
  *

@@ -41,6 +41,17 @@
 #define MT8365_DSI0_SEL_IN_DITHER				0x1
 
 /*
+ * The MT6765 has the same muxes, plus a selector in front of the rdma
+ * output, and can feed the DSI straight from the rdma. The values are the
+ * ones of the MediaTek BSP routing table.
+ */
+#define MT6765_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_IN_SOUT_SEL	0xf48
+#define MT6765_RDMA0_RSZ0_IN_SOUT_TO_VIRTUAL0			0x0
+
+#define MT6765_RDMA0_SOUT_DSI0					0x0
+#define MT6765_DSI0_SEL_IN_RDMA0				0x0
+
+/*
  * mt8366-generation mmsys uses a multi-stage crossbar instead of the simple
  * direct muxes above.
  */
@@ -96,6 +107,27 @@ void mt8365_ddp_ovl_to_dsi(void __iomem *mmsys_base)
 		     MT8365_DITHER_MOUT_EN_DSI0, MT8365_DISP_MS_IN_OUT_MASK);
 	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_DSI0_SEL_IN,
 		     MT8365_DSI0_SEL_IN_DITHER, MT8365_DISP_MS_IN_OUT_MASK);
+}
+
+void mt6765_ddp_ovl_to_dsi(void __iomem *mmsys_base)
+{
+	/* OVL0 -> RDMA0 */
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_OVL0_MOUT_EN,
+		     MT8365_OVL0_MOUT_PATH0_SEL, MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_SEL_IN,
+		     MT8365_RDMA0_SEL_IN_OVL0, MT8365_DISP_MS_IN_OUT_MASK);
+
+	/* RDMA0 -> DSI0 */
+	mtk_ddp_mask(mmsys_base,
+		     MT6765_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_IN_SOUT_SEL,
+		     MT6765_RDMA0_RSZ0_IN_SOUT_TO_VIRTUAL0,
+		     MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_SEL_IN,
+		     MT8365_RDMA0_RSZ0_SEL_IN_RDMA0, MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_SOUT_SEL,
+		     MT6765_RDMA0_SOUT_DSI0, MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_DSI0_SEL_IN,
+		     MT6765_DSI0_SEL_IN_RDMA0, MT8365_DISP_MS_IN_OUT_MASK);
 }
 
 /*

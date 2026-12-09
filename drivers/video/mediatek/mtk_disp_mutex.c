@@ -69,6 +69,14 @@
 #define MT8365_MUTEX_MOD_DISP_GAMMA	15
 #define MT8365_MUTEX_MOD_DISP_DITHER	16
 
+/* the MT6765 can drive the DSI straight out of the rdma, too */
+#define MT6765_MUTEX_SOF_DSI0		1
+#define MT6765_MUTEX_EOF_DSI0		(MT6765_MUTEX_SOF_DSI0 << 6)
+
+#define MT6765_MUTEX_MOD_DISP_OVL0	7
+#define MT6765_MUTEX_MOD_DISP_RDMA0	9
+#define MT6765_MUTEX_MOD_DISP_DSI0	16
+
 /* the MT8366 drives the DSI straight out of the rdma, without the PQ blocks */
 #define MT8366_MUTEX_SOF_DSI0		1
 #define MT8366_MUTEX_EOF_DSI0		(MT8366_MUTEX_SOF_DSI0 << 7)
@@ -134,6 +142,14 @@ void mt8188_mutex_config_hdmi(struct udevice *dev)
 			    MUTEX_MOD_BIT(MT8188_MUTEX_MOD_DISP1_DPI1));
 	mtk_disp_comp_write(dev, DISP_MUTEX_EN(MUTEX_HDMI_ID), MUTEX_EN);
 }
+
+static const struct mtk_disp_mutex_data mt6765_mutex_data = {
+	.dsi_mod = MUTEX_MOD_BIT(MT6765_MUTEX_MOD_DISP_OVL0) |
+		   MUTEX_MOD_BIT(MT6765_MUTEX_MOD_DISP_RDMA0) |
+		   MUTEX_MOD_BIT(MT6765_MUTEX_MOD_DISP_DSI0),
+	.dsi_sof = MT6765_MUTEX_EOF_DSI0 | MT6765_MUTEX_SOF_DSI0,
+	.no_clk = true,
+};
 
 static const struct mtk_disp_mutex_data mt8365_mutex_data = {
 	.dsi_mod = MUTEX_MOD_BIT(MT8365_MUTEX_MOD_DISP_OVL0) |
@@ -217,6 +233,10 @@ static int mtk_disp_mutex_probe(struct udevice *dev)
 }
 
 static const struct udevice_id mtk_disp_mutex_ids[] = {
+	{
+		.compatible = "mediatek,mt6765-disp-mutex",
+		.data = (ulong)&mt6765_mutex_data,
+	},
 	{
 		.compatible = "mediatek,mt8188-disp-mutex",
 	},

@@ -254,6 +254,16 @@ static const struct mtk_dsi_comp mt8366_dsi_path[] = {
 	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start },
 };
 
+/* the MT6765 DSI is the MT8365 one, fed by the rdma as on the MT8366 */
+static const struct mtk_dsi_data mt6765_dsi_data = {
+	.path = mt8366_dsi_path,
+	.path_len = ARRAY_SIZE(mt8366_dsi_path),
+	.ddp_connect = mt6765_ddp_ovl_to_dsi,
+	.shadow_dbg_off = DSI_SHADOW_DEBUG,
+	.vm_cmdq_off = 0x130,
+	.host_cmdq_off = 0x200,
+};
+
 static const struct mtk_dsi_data mt8365_dsi_data = {
 	.path = mt8365_dsi_path,
 	.path_len = ARRAY_SIZE(mt8365_dsi_path),
@@ -1173,6 +1183,10 @@ static int mtk_dsi_bind(struct udevice *dev)
 }
 
 static const struct udevice_id mtk_dsi_ids[] = {
+	{
+		.compatible = "mediatek,mt6765-dsi",
+		.data = (ulong)&mt6765_dsi_data,
+	},
 	{
 		.compatible = "mediatek,mt8189-dsi",
 		.data = (ulong)&mt8189_dsi_data,
