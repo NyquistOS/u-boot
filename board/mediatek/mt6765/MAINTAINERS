@@ -6,7 +6,9 @@ F:	arch/arm/mach-mediatek/mt6765/
 F:	board/mediatek/mt6765/
 F:	configs/mt6765_zaqe_p30_defconfig
 F:	doc/board/mediatek/mt6765_zaqe_p30.rst
+F:	drivers/button/button-mtk-keypad.c
 F:	drivers/clk/mediatek/clk-mt6765.c
+F:	drivers/input/rotary_encoder.c
 F:	drivers/pinctrl/mediatek/pinctrl-mt6765.c
 F:	drivers/power/domain/mt6765-power-domain.c
 F:	drivers/video/ilitek-ili9806e-dsi.c
