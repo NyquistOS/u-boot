@@ -45,6 +45,25 @@
 			debounce-interval = <50>;
 		};
 	};
+
+	/* Volume wheel */
+	rotary-encoder {
+		compatible = "rotary-encoder";
+		gpios = <&pio 11 GPIO_ACTIVE_LOW>, <&pio 10 GPIO_ACTIVE_HIGH>;
+		rotary-encoder,encoding = "gray";
+		rotary-encoder,relative-axis;
+	};
+};
+
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	keypad,num-rows = <1>;
+	keypad,num-columns = <2>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_PREVIOUSSONG)
+			MATRIX_KEY(0, 1, KEY_NEXTSONG)>;
+	debounce-delay-ms = <32>;
+	status = "okay";
 };
 
 &mmc0 {
@@ -98,6 +117,15 @@
 			pinmux = <(MTK_PIN_NO(1) | 0)>;	/* GPIO1 */
 			bias-pull-up;
 			input-enable;
+		};
+	};
+
+	keypad_pins: keypad-pins {
+		pins-cols {
+			pinmux = <(MTK_PIN_NO(93) | 1)>,	/* KPCOL0 */
+				 <(MTK_PIN_NO(94) | 1)>;	/* KPCOL1 */
+			input-enable;
+			bias-pull-up;
 		};
 	};
 

@@ -9,3 +9,16 @@
 				 <&pio 164 GPIO_ACTIVE_HIGH>;
 	};
 };
+
+/*
+ * The boot menu is driven with the arrow keys and Enter: Previous and Next
+ * (and the volume wheel) move the cursor, Play/Pause selects.
+ */
+&keypad {
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_UP)
+			MATRIX_KEY(0, 1, KEY_DOWN)>;
+};
+
+&{/gpio-keys/key-play-pause} {
+	linux,code = <KEY_ENTER>;
+};

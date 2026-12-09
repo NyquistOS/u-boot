@@ -40,10 +40,10 @@ Supported hardware
 * USB 2.0 device mode (MUSB with T-PHY) for fastboot
 * TOPRGU watchdog, reset through PSCI
 * UART0 at 921600 baud
-* Play/Pause button (GPIO9)
+* Play/Pause button (GPIO9), Previous and Next buttons (keypad KPCOL0 and
+  KPCOL1) and the volume wheel (rotary encoder on GPIO11 and GPIO10)
 
-Not supported: the display, the keypad (Previous / Next buttons) and the
-rotary encoder.
+Not supported: the display.
 
 Do not change the configuration of GPIO145 to GPIO147: they connect the PMIC
 wrapper (PWRAP_SPI0) to the PMIC, and the board no longer boots if they are
@@ -129,6 +129,19 @@ The kernel must be gzip compressed, as on stock firmware. The load addresses
 in the boot image headers are ignored in favour of ``kernel_addr_r`` and
 ``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
 future Trusty carveout.
+
+Boot menu
+---------
+
+Hold Next while powering on to get the boot menu: start Android, recovery
+mode, fastboot mode or reboot. Previous, Next and the volume wheel move the
+cursor (turning the wheel clockwise moves down), Play/Pause selects. The menu
+waits until an entry is selected. U-Boot sees the keys as arrow keys and
+Enter (``mt6765-zaqe-p30-u-boot.dtsi`` changes their codes); the devicetree
+passed to Linux is not affected.
+
+Fastboot
+--------
 
 To enter fastboot mode, hold Play/Pause while powering on, or run
 ``fastboot reboot bootloader``. The fastboot buffer is 256 MiB at
