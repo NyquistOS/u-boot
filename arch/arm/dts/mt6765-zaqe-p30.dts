@@ -8,6 +8,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include "mt6765.dtsi"
+#include "mt6357.dtsi"
 
 / {
 	model = "ZAQE P30";
@@ -15,6 +16,7 @@
 
 	aliases {
 		mmc0 = &mmc0;
+		mmc1 = &mmc1;
 		serial0 = &uart0;
 	};
 
@@ -54,10 +56,51 @@
 	non-removable;
 	no-sd;
 	no-sdio;
+	vmmc-supply = <&mt6357_vemc_reg>;
+	status = "okay";
+};
+
+&mmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc1_pins_default>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	cd-gpios = <&pio 1 GPIO_ACTIVE_LOW>;
+	vmmc-supply = <&mt6357_vmch_reg>;
+	vqmmc-supply = <&mt6357_vmc_reg>;
+	no-mmc;
+	no-sdio;
 	status = "okay";
 };
 
 &pio {
+	mmc1_pins_default: mmc1-default-pins {
+		pins-cmd-dat {
+			pinmux = <(MTK_PIN_NO(32) | 1)>,	/* MSDC1_DAT0 */
+				 <(MTK_PIN_NO(34) | 1)>,	/* MSDC1_DAT1 */
+				 <(MTK_PIN_NO(33) | 1)>,	/* MSDC1_DAT2 */
+				 <(MTK_PIN_NO(31) | 1)>,	/* MSDC1_DAT3 */
+				 <(MTK_PIN_NO(30) | 1)>;	/* MSDC1_CMD */
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+			input-enable;
+		};
+
+		pins-clk {
+			pinmux = <(MTK_PIN_NO(29) | 1)>;	/* MSDC1_CLK */
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+			input-enable;
+		};
+
+		pins-insert {
+			pinmux = <(MTK_PIN_NO(1) | 0)>;	/* GPIO1 */
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
 	media_keys_pins: media-keys-pins {
 		pins-play-pause {
 			pinmux = <(MTK_PIN_NO(9) | 0)>;	/* GPIO9, GPIO mode */

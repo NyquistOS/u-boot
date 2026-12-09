@@ -35,14 +35,15 @@ Supported hardware
 
 * Clocks (apmixedsys, topckgen, infracfg), pin controller and GPIOs
 * eMMC (MSDC0) in HS200 mode
+* microSD card slot (MSDC1) with card detect on GPIO1
+* MT6357 PMIC regulators, through the PMIC wrapper set up by the preloader
 * USB 2.0 device mode (MUSB with T-PHY) for fastboot
 * TOPRGU watchdog, reset through PSCI
 * UART0 at 921600 baud
 * Play/Pause button (GPIO9)
 
-Not supported: the PMIC (MT6357, behind PWRAP), the SD card slot (MSDC1,
-whose supplies come from the PMIC), the display, the keypad (Previous / Next
-buttons) and the rotary encoder.
+Not supported: the display, the keypad (Previous / Next buttons) and the
+rotary encoder.
 
 Do not change the configuration of GPIO145 to GPIO147: they connect the PMIC
 wrapper (PWRAP_SPI0) to the PMIC, and the board no longer boots if they are
