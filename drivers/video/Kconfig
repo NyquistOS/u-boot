@@ -587,6 +587,15 @@ config VIDEO_LCD_ILITEK_ILI9806E
 	  the Ilitek ILI9806E controller. Currently only the DBI panel
 	  is implemented.
 
+config VIDEO_LCD_ILITEK_ILI9806E_DSI
+	bool "Ilitek ILI9806E-based MIPI-DSI panels"
+	depends on PANEL && BACKLIGHT
+	select VIDEO_MIPI_DSI
+	help
+	  Say Y here to enable support for MIPI-DSI video mode panels based on
+	  the Ilitek ILI9806E controller, such as the 480x854 panel of the
+	  ZAQE P30.
+
 config VIDEO_LCD_MOT
 	bool "Atrix 4G and Droid X2 540x960 DSI video mode panel"
 	depends on PANEL && BACKLIGHT
