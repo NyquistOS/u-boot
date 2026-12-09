@@ -27,6 +27,7 @@
 #include <linux/libfdt.h>
 #include <linux/sizes.h>
 #include <linux/string.h>
+#include "mt6765.h"
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -156,6 +157,8 @@ int arch_misc_init(void)
 	const char *str;
 	phys_addr_t addr;
 	u64 base, size;
+
+	mt6765_read_reset_status();
 
 	if (!blob)
 		return 0;
