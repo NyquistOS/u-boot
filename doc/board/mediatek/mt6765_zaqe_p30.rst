@@ -193,6 +193,12 @@ reservations go, so the fastboot and AVB buffers and every image load are
 checked against the reserved regions in LMB; U-Boot refuses to use a buffer
 that overlaps one rather than overwrite it.
 
+Downloads are received with the DMA controller of the MUSB
+(``CONFIG_USB_INVENTRA_DMA``): it fills the 4 KiB USB requests of the
+fastboot gadget, which are then copied to the download buffer. Short packets,
+the control requests and the replies to the host are still copied out of or
+into the endpoint FIFOs by the CPU.
+
 The watchdog started by the preloader keeps running. U-Boot services it with
 a 15 second timeout and, right before it starts the kernel, restarts it with
 the timeout set by ``CONFIG_WATCHDOG_OS_TIMEOUT_MSECS`` (30 seconds, as stock
