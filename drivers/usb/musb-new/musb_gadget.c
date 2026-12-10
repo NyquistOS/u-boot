@@ -25,6 +25,7 @@
 #include <dm.h>
 #include <dm/device_compat.h>
 #include <linux/bug.h>
+#include <linux/dma-mapping.h>
 #include <linux/printk.h>
 #include <linux/usb/ch9.h>
 #include "linux-compat.h"
@@ -104,6 +105,17 @@ static inline void map_dma_buffer(struct musb_request *request,
 	if (!compatible)
 		return;
 
+#ifdef __UBOOT__
+	/* buffers mapped by the gadget driver are not supported */
+	if (request->request.dma != DMA_ADDR_INVALID)
+		return;
+
+	request->request.dma = dma_map_single(request->request.buf,
+					      request->request.length,
+					      request->tx ? DMA_TO_DEVICE :
+							    DMA_FROM_DEVICE);
+	request->map_state = MUSB_MAPPED;
+#else
 	if (request->request.dma == DMA_ADDR_INVALID) {
 		request->request.dma = dma_map_single(
 				musb->controller,
@@ -122,6 +134,7 @@ static inline void map_dma_buffer(struct musb_request *request,
 				: DMA_FROM_DEVICE);
 		request->map_state = PRE_MAPPED;
 	}
+#endif
 }
 
 /* Unmap the buffer from dma and maps it back to cpu */
@@ -136,6 +149,11 @@ static inline void unmap_dma_buffer(struct musb_request *request,
 				"not unmapping a never mapped buffer\n");
 		return;
 	}
+#ifdef __UBOOT__
+	dma_unmap_single(request->request.dma, request->request.length,
+			 request->tx ? DMA_TO_DEVICE : DMA_FROM_DEVICE);
+	request->request.dma = DMA_ADDR_INVALID;
+#else
 	if (request->map_state == MUSB_MAPPED) {
 		dma_unmap_single(musb->controller,
 			request->request.dma,
@@ -152,6 +170,7 @@ static inline void unmap_dma_buffer(struct musb_request *request,
 				? DMA_TO_DEVICE
 				: DMA_FROM_DEVICE);
 	}
+#endif
 	request->map_state = UN_MAPPED;
 }
 #else
@@ -772,8 +791,10 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 				if (request->actual < request->length) {
 					int transfer_size = 0;
 					if (use_mode_1) {
-						transfer_size = min(request->length - request->actual,
-								channel->max_len);
+						transfer_size = min_t(size_t,
+								      request->length -
+								      request->actual,
+								      channel->max_len);
 						musb_ep->dma->desired_mode = 1;
 					} else {
 						transfer_size = min(request->length - request->actual,

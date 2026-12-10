@@ -1647,10 +1647,13 @@ void musb_dma_completion(struct musb *musb, u8 epnum, u8 transmit)
 #ifndef CONFIG_USB_TUSB_OMAP_DMA
 		if (!is_cppi_enabled()) {
 			/* endpoint 0 */
-			if (devctl & MUSB_DEVCTL_HM)
-				musb_h_ep0_irq(musb);
-			else
-				musb_g_ep0_irq(musb);
+			if (devctl & MUSB_DEVCTL_HM) {
+				if (is_host_capable())
+					musb_h_ep0_irq(musb);
+			} else {
+				if (is_peripheral_capable())
+					musb_g_ep0_irq(musb);
+			}
 		}
 #endif
 	} else {
@@ -1984,7 +1987,11 @@ musb_init_controller(struct musb_hdrc_platform_data *plat, struct device *dev,
 	pm_runtime_get_sync(musb->controller);
 
 #ifndef CONFIG_USB_MUSB_PIO_ONLY
+#ifndef __UBOOT__
 	if (use_dma && dev->dma_mask) {
+#else
+	if (use_dma) {
+#endif
 		struct dma_controller	*c;
 
 		c = dma_controller_create(musb, musb->mregs);
