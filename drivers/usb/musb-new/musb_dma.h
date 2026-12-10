@@ -37,6 +37,13 @@ struct musb_hw_ep;
 
 #define	DMA_ADDR_INVALID	(~(dma_addr_t)0)
 
+/* Mentor (Inventra) DMA controller registers */
+#define MUSB_HSDMA_BASE		0x200
+#define MUSB_HSDMA_INTR		(MUSB_HSDMA_BASE + 0)
+#define MUSB_HSDMA_CONTROL	0x4
+#define MUSB_HSDMA_ADDRESS	0x8
+#define MUSB_HSDMA_COUNT	0xc
+
 #ifndef CONFIG_USB_MUSB_PIO_ONLY
 #define	is_dma_capable()	(1)
 #else
@@ -145,5 +152,10 @@ extern struct dma_controller *__init
 dma_controller_create(struct musb *, void __iomem *);
 
 extern void dma_controller_destroy(struct dma_controller *);
+
+#ifdef CONFIG_USB_INVENTRA_DMA
+/* to be polled by the platform glue along with the core interrupts */
+irqreturn_t musbhs_dma_controller_irq(struct dma_controller *c);
+#endif
 
 #endif	/* __MUSB_DMA_H__ */

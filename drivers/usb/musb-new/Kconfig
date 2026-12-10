@@ -105,6 +105,17 @@ config USB_MUSB_DISABLE_BULK_COMBINE_SPLIT
 
 endif
 
+config USB_INVENTRA_DMA
+	bool "Use the Mentor (Inventra) DMA controller"
+	depends on USB_MUSB_GADGET && !USB_MUSB_HOST
+	help
+	  Move the data of bulk transfers between memory and the endpoint
+	  FIFOs with the DMA controller that Mentor Graphics designed for
+	  the Inventra core, if the SoC has it. Short transfers and buffers
+	  that are not aligned to cache lines are still copied by the CPU.
+	  The platform glue polls the controller, and USB_MUSB_PIO_ONLY must
+	  be disabled.
+
 config USB_MUSB_PIO_ONLY
 	bool "Disable DMA (always use PIO)"
 	default y if USB_MUSB_AM35X || USB_MUSB_PIC32 || USB_MUSB_OMAP2PLUS || USB_MUSB_DSPS || USB_MUSB_SUNXI || USB_MUSB_MT85XX || USB_MUSB_UX500
