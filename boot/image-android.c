@@ -721,9 +721,16 @@ int android_image_get_ramdisk(const void *hdr, const void *vendor_boot_img,
 			ramdisk_ptr = img_data.ramdisk_addr;
 		}
 		*rd_data = ramdisk_ptr;
-		if (img_data.header_version > 3)
-			img_data.ramdisk_size +=
-				android_image_set_bootconfig(hdr, vendor_boot_img, ramdisk_ptr);
+		if (img_data.header_version > 3) {
+			long bootconfig_added;
+
+			bootconfig_added = android_image_set_bootconfig(hdr,
+									vendor_boot_img,
+									ramdisk_ptr);
+			if (bootconfig_added < 0)
+				return bootconfig_added;
+			img_data.ramdisk_size += bootconfig_added;
+		}
 	} else {
 		/* Ramdisk can be used in-place, use current ptr */
 		if (img_data.ramdisk_addr == 0 ||
