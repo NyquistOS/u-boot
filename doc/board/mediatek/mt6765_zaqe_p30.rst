@@ -147,10 +147,35 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
   for system suspend (SiP call ``MTK_SIP_KERNEL_SPM_ARGS``). The call is made
   even without firmware, so that the OS cannot provide one later.
 
-The kernel must be gzip compressed, as on stock firmware. The load addresses
-in the boot image headers are ignored in favour of ``kernel_addr_r`` and
-``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff is kept free for a
-future Trusty carveout.
+The kernel may be an uncompressed ``Image``, gzip compressed (``Image.gz``,
+as on stock firmware) or in the LZ4 frame format; the legacy LZ4 format of
+the kernel build's ``Image.lz4`` is not supported. It is decompressed to
+``kernel_addr_r``, up to 64 MiB (``CONFIG_SYS_BOOTM_LEN``). The load
+addresses in the boot image headers are ignored in favour of
+``kernel_addr_r`` and ``ramdisk_addr_r``. The range 0x50000000 - 0x51ffffff
+is kept free for a future Trusty carveout.
+
+What the kernel gets, for an Android Common Kernel (GKI):
+
+* It is entered in EL2, so that KVM, including protected KVM
+  (``kvm-arm.mode=protected``), can be used.
+* The ramdisk is the vendor ramdisk (all its fragments), then the
+  ``init_boot`` ramdisk (or the ``boot`` one if there is no ``init_boot``),
+  then the bootconfig: the ``vendor_boot`` bootconfig section and the
+  ``androidboot.*`` arguments of U-Boot, with the bootconfig trailer. The
+  bootconfig is created even if ``vendor_boot`` has no bootconfig section.
+  The kernel finds it if ``bootconfig`` is on its command line, which the
+  GKI configuration builds in.
+* The command line is U-Boot's own arguments, then those of ``boot`` and
+  ``vendor_boot``. It replaces ``/chosen/bootargs`` of the devicetree, so
+  arguments that the devicetree sets there are lost.
+* ``/memory`` lists the DRAM that BL31 found, and ``/reserved-memory`` gets
+  the preloader and BL31 reservations (see the BL31 documentation): a node
+  of the kernel devicetree with exactly the same range is kept, so a driver
+  can find a reservation by its compatible (for example ``ramoops`` on the
+  preloader's ``pstore`` region, 0x47c90000, 0xe0000 bytes); other ranges
+  get a new node. ``/chosen`` gets ``linux,initrd-start`` and
+  ``linux,initrd-end``, and ``kaslr-seed`` (see above).
 
 Display
 -------
