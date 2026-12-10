@@ -728,14 +728,29 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 		 * file_storage and f_mass_storage drivers
 		 */
 
+#ifndef __UBOOT__
 		if (request->short_not_ok && len == musb_ep->packet_sz)
+#else
+		/*
+		 * musb_g_rx() completes the request when a short packet
+		 * ends a mode 1 transfer early, so use mode 1 whenever a
+		 * full packet comes in and more data is expected.
+		 */
+		if (len == musb_ep->packet_sz &&
+		    request->length - request->actual > len)
+#endif
 			use_mode_1 = 1;
 		else
 			use_mode_1 = 0;
 
 		if (request->actual < request->length) {
 #ifdef CONFIG_USB_INVENTRA_DMA
+#ifndef __UBOOT__
 			if (is_buffer_mapped(req)) {
+#else
+			/* in mode 0, a DMA transfer moves a single packet */
+			if (is_buffer_mapped(req) && use_mode_1) {
+#endif
 				struct dma_controller	*c;
 				struct dma_channel	*channel;
 				int			use_dma = 0;
@@ -771,6 +786,7 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 					csr |= MUSB_RXCSR_DMAENAB;
 					musb_writew(epio, MUSB_RXCSR, csr);
 
+#ifndef __UBOOT__
 					/*
 					 * this special sequence (enabling and then
 					 * disabling MUSB_RXCSR_DMAMODE) is required
@@ -779,6 +795,16 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 					musb_writew(epio, MUSB_RXCSR,
 						csr | MUSB_RXCSR_DMAMODE);
 					musb_writew(epio, MUSB_RXCSR, csr);
+#else
+					/*
+					 * Only request DMA for full packets, as the
+					 * MediaTek BSP does: a short packet then
+					 * raises an endpoint interrupt instead, see
+					 * musb_g_rx().
+					 */
+					csr |= MUSB_RXCSR_DMAMODE;
+					musb_writew(epio, MUSB_RXCSR, csr);
+#endif
 
 				} else {
 					if (!musb_ep->hb_mult &&
@@ -795,6 +821,11 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 								      request->length -
 								      request->actual,
 								      channel->max_len);
+#ifdef __UBOOT__
+						/* mode 1 only moves whole packets */
+						transfer_size = rounddown(transfer_size,
+									  musb_ep->packet_sz);
+#endif
 						musb_ep->dma->desired_mode = 1;
 					} else {
 						transfer_size = min(request->length - request->actual,
@@ -896,10 +927,11 @@ static void rxstate(struct musb *musb, struct musb_request *req)
 				unmap_dma_buffer(req, musb);
 
 				/*
-				 * Clear DMAENAB and AUTOCLEAR for the
+				 * Clear DMAENAB, AUTOCLEAR and DMAMODE for the
 				 * PIO mode transfer
 				 */
-				csr &= ~(MUSB_RXCSR_DMAENAB | MUSB_RXCSR_AUTOCLEAR);
+				csr &= ~(MUSB_RXCSR_DMAENAB | MUSB_RXCSR_AUTOCLEAR |
+					 MUSB_RXCSR_DMAMODE);
 				musb_writew(epio, MUSB_RXCSR, csr);
 			}
 
@@ -978,6 +1010,19 @@ void musb_g_rx(struct musb *musb, u8 epnum)
 	}
 
 	if (dma_channel_status(dma) == MUSB_DMA_STATUS_BUSY) {
+#if defined(__UBOOT__) && defined(CONFIG_USB_INVENTRA_DMA)
+		/*
+		 * A short packet ends a mode 1 transfer without completing
+		 * the DMA: keep what the DMA moved, and let rxstate() read
+		 * the short packet and complete the request.
+		 */
+		if (dma->desired_mode && (csr & MUSB_RXCSR_RXPKTRDY) &&
+		    musb_readw(epio, MUSB_RXCOUNT) < musb_ep->packet_sz) {
+			musb->dma_controller->channel_abort(dma);
+			request->actual += dma->actual_len;
+			goto exit;
+		}
+#endif
 		/* "should not happen"; likely RXPKTRDY pending for DMA */
 		dev_dbg(musb->controller, "%s busy, csr %04x\n",
 			musb_ep->end_point.name, csr);
@@ -1008,6 +1053,19 @@ void musb_g_rx(struct musb *musb, u8 epnum)
 			csr &= ~MUSB_RXCSR_RXPKTRDY;
 			musb_writew(epio, MUSB_RXCSR, csr);
 		}
+
+#ifdef __UBOOT__
+		/*
+		 * A mode 1 transfer that filled only part of the request:
+		 * go on with the next packet, which may already be waiting.
+		 */
+		if (dma->desired_mode && request->actual < request->length) {
+			csr = musb_readw(epio, MUSB_RXCSR);
+			if (csr & MUSB_RXCSR_RXPKTRDY)
+				goto exit;
+			return;
+		}
+#endif
 
 		/* incomplete, and not short? wait for next IN packet */
 		if ((request->actual < request->length)
