@@ -77,7 +77,8 @@ static long add_bootconfig_parameters(char *params, long params_len,
 
 	end = bootconfig_start_addr + bootconfig_size;
 
-	if (is_trailer_present(end)) {
+	if (bootconfig_size >= BOOTCONFIG_TRAILER_SIZE &&
+	    is_trailer_present(end)) {
 		end -= BOOTCONFIG_TRAILER_SIZE;
 		applied_bytes -= BOOTCONFIG_TRAILER_SIZE;
 		memcpy(&new_size, (void *)end, BOOTCONFIG_SIZE_SIZE);
@@ -551,7 +552,7 @@ static long android_boot_append_bootconfig(const struct andr_image_data *img_dat
 	memcpy((char *)ramdisk_dest + img_data->vendor_ramdisk_size,
 	       boot_ramdisk_src, img_data->boot_ramdisk_size);
 
-	/* Copy Bootconfig and Append Params */
+	/* Copy Bootconfig */
 	if (img_data->bootconfig_size) {
 		bootconfig_src = map_sysmem(img_data->bootconfig_addr,
 					    img_data->bootconfig_size);
@@ -559,15 +560,19 @@ static long android_boot_append_bootconfig(const struct andr_image_data *img_dat
 		       img_data->boot_ramdisk_size,
 		       bootconfig_src, img_data->bootconfig_size);
 		unmap_sysmem(bootconfig_src);
+	}
 
-		if (params && params_len > 1) {
-			void *bootconfig_ptr = (char *)ramdisk_dest +
-					       img_data->vendor_ramdisk_size +
-					       img_data->boot_ramdisk_size;
-			bytes_added = add_bootconfig_parameters(params, params_len,
-								(ulong)bootconfig_ptr,
-								img_data->bootconfig_size);
-		}
+	/*
+	 * Append Params, starting a bootconfig if the vendor boot image has
+	 * no bootconfig section
+	 */
+	if (params && params_len > 1) {
+		void *bootconfig_ptr = (char *)ramdisk_dest +
+				       img_data->vendor_ramdisk_size +
+				       img_data->boot_ramdisk_size;
+		bytes_added = add_bootconfig_parameters(params, params_len,
+							(ulong)bootconfig_ptr,
+							img_data->bootconfig_size);
 	}
 
 	unmap_sysmem(boot_ramdisk_src);
@@ -607,8 +612,12 @@ static long android_image_set_bootconfig(const void *hdr,
 	if (!android_image_get_data(hdr, vendor_boot_img, &img_data))
 		return -EINVAL;
 
-	/* Extract androidboot.* parameters from bootargs */
-	if (bootargs && img_data.bootconfig_size) {
+	/*
+	 * Extract androidboot.* parameters from bootargs: with a version 4
+	 * header they go to the bootconfig, even if the vendor boot image has
+	 * no bootconfig section
+	 */
+	if (bootargs) {
 		len = strlen(bootargs);
 		src = bootargs;
 
