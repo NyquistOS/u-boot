@@ -15,6 +15,7 @@
 #include <dm/lists.h>
 #include <dm/root.h>
 #include <generic-phy.h>
+#include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/printk.h>
 #include <linux/usb/musb.h>
@@ -22,6 +23,10 @@
 #include "linux-compat.h"
 #include "musb_core.h"
 #include "musb_uboot.h"
+
+/* the DMA interrupt status bits, and their write-one-to-set unmask bits */
+#define MTK_DMA_INTR_STATUS_MSK		GENMASK(7, 0)
+#define MTK_DMA_INTR_UNMASK_SET_MSK	GENMASK(31, 24)
 
 #define DBG_I(fmt, ...) \
 	pr_info(fmt, ##__VA_ARGS__)
@@ -181,6 +186,15 @@ static irqreturn_t mtk_musb_interrupt(int irq, void *__hci)
 	struct musb		*musb = __hci;
 	irqreturn_t		retval = IRQ_NONE;
 
+	/*
+	 * Nothing interrupts U-Boot: poll the DMA controller first, so that
+	 * the endpoint interrupts see the transfers it completed.
+	 */
+#ifdef CONFIG_USB_INVENTRA_DMA
+	if (musb->dma_controller)
+		retval |= musbhs_dma_controller_irq(musb->dma_controller);
+#endif
+
 	/* read and flush interrupts */
 	musb->int_usb = musb_readb(musb->mregs, MUSB_INTRUSB);
 //	last_int_usb = musb->int_usb;
@@ -259,6 +273,12 @@ static int mtk_musb_init(struct musb *musb)
 	}
 
 	musb->isr = mtk_musb_interrupt;
+
+	/* the DMA controller only reports completions it may interrupt for */
+	if (IS_ENABLED(CONFIG_USB_INVENTRA_DMA))
+		musb_writel(musb->mregs, MUSB_HSDMA_INTR,
+			    MTK_DMA_INTR_STATUS_MSK |
+			    MTK_DMA_INTR_UNMASK_SET_MSK);
 
 	return 0;
 }
