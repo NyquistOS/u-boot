@@ -167,6 +167,25 @@ phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
 }
 
 /*
+ * Keep LMB from handing out a reserved region. LMB already reserves all
+ * memory above ram_top as no-overwrite (LMB_LIMIT_DMA_BELOW_RAM_TOP), and a
+ * no-map reservation cannot overlap that, so only the part below ram_top is
+ * reserved here.
+ */
+static void mt6765_lmb_reserve(const char *name, phys_addr_t start,
+			       phys_size_t size)
+{
+	phys_addr_t addr = start;
+
+	if (start >= gd->ram_top)
+		return;
+	size = min_t(phys_size_t, size, gd->ram_top - start);
+
+	if (lmb_alloc_mem(LMB_MEM_ALLOC_ADDR, 0, &addr, size, LMB_NOMAP))
+		log_warning("Cannot reserve %s at %pap\n", name, &start);
+}
+
+/*
  * Copy the reserved regions out of the BL31 devicetree, which nothing
  * protects once U-Boot starts loading images, and reserve them in LMB.
  * /memreserve/ entries only protect the handoff data while U-Boot runs and
@@ -179,7 +198,6 @@ int arch_misc_init(void)
 	struct fdt_resource res;
 	int i, num, parent, node;
 	const char *str;
-	phys_addr_t addr;
 	u64 base, size;
 
 	mt6765_read_reset_status(blob);
@@ -192,8 +210,7 @@ int arch_misc_init(void)
 		if (fdt_get_mem_rsv(blob, i, &base, &size) || !size)
 			continue;
 
-		addr = base;
-		lmb_alloc_mem(LMB_MEM_ALLOC_ADDR, 0, &addr, size, LMB_NOMAP);
+		mt6765_lmb_reserve("/memreserve/ entry", base, size);
 	}
 
 	parent = fdt_path_offset(blob, "/reserved-memory");
@@ -227,11 +244,7 @@ int arch_misc_init(void)
 		if (str)
 			strlcpy(rgn->compatible, str, sizeof(rgn->compatible));
 
-		addr = res.start;
-		if (lmb_alloc_mem(LMB_MEM_ALLOC_ADDR, 0, &addr,
-				  fdt_resource_size(&res), LMB_NOMAP))
-			log_warning("Cannot reserve %s at %pap\n", rgn->name,
-				    &addr);
+		mt6765_lmb_reserve(rgn->name, res.start, fdt_resource_size(&res));
 	}
 
 	return 0;
