@@ -1196,6 +1196,10 @@ LDPPFLAGS += \
 	-DCPUDIR=$(CPUDIR) \
 	$(shell $(LD) --version | \
 	  sed -ne 's/GNU ld version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/-DLD_MAJOR=\1 -DLD_MINOR=\2/p')
+# ld.lld does not allocate OVERLAY sections, which the linker scripts use to
+# let .bss share the address range of the dynamic relocations
+LD_IS_LLD := $(shell $(LD) --version 2>/dev/null | grep -q '^LLD' && echo y)
+LDPPFLAGS += $(if $(LD_IS_LLD),-DLD_IS_LLD)
 
 #########################################################################
 #########################################################################
@@ -1339,6 +1343,7 @@ LDFLAGS_u-boot += $(call ld-option, --no-dynamic-linker)
 
 # ld.lld support
 LDFLAGS_u-boot += -z notext $(call ld-option,--apply-dynamic-relocs)
+LDFLAGS_u-boot += $(if $(LD_IS_LLD),--no-check-sections)
 
 LDFLAGS_u-boot += --build-id=none
 

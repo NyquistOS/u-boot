@@ -142,6 +142,10 @@ SECTIONS
 	. = ALIGN(8);
 	__image_copy_end = .;
 
+#ifdef LD_IS_LLD
+	/* .bss is placed at the address of .rela.dyn: keep that aligned for it */
+	. = ALIGN(ALIGNOF(.bss));
+#endif
 	.rela.dyn ALIGN(8) : {
 		__rel_dyn_start = .;
 		*(.rela*)
@@ -154,7 +158,16 @@ SECTIONS
 	/*
 	 * arch/arm/lib/crt0_64.S assumes __bss_start - __bss_end % 8 == 0
 	 */
+#ifdef LD_IS_LLD
+	/*
+	 * ld.lld does not allocate OVERLAY sections; it gets a NOLOAD section
+	 * and is run with --no-check-sections instead, so the overlap is
+	 * checked by the assertions after the section
+	 */
+	.bss ADDR(.rela.dyn) (NOLOAD) : {
+#else
 	.bss ADDR(.rela.dyn) (OVERLAY) : {
+#endif
 		__bss_start = .;
 		*(.bss*)
 		. = ALIGN(8);
@@ -164,6 +177,11 @@ SECTIONS
 #endif
 		__end_data = .;
 	}
+
+#ifdef LD_IS_LLD
+	ASSERT(__bss_start == __rel_dyn_start, ".bss must start at .rela.dyn")
+	ASSERT(__bss_start % ALIGNOF(.bss) == 0, ".bss is misaligned")
+#endif
 
 	/DISCARD/ : { *(.dynsym) }
 	/DISCARD/ : { *(.dynstr*) }
