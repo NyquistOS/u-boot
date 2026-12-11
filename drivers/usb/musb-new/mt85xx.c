@@ -17,7 +17,9 @@
 #include <generic-phy.h>
 #include <linux/bitops.h>
 #include <linux/delay.h>
+#include <linux/err.h>
 #include <linux/printk.h>
+#include <linux/usb/gadget.h>
 #include <linux/usb/musb.h>
 #include <usb.h>
 #include "linux-compat.h"
@@ -33,6 +35,8 @@
 
 struct mtk_musb_config {
 	struct musb_hdrc_config *config;
+	/* the PHY fallback below only knows the MT8518 register layout */
+	bool needs_phy;
 };
 
 struct mtk_musb_glue {
@@ -363,6 +367,11 @@ static int musb_usb_probe(struct udevice *dev)
 		return ret;
 	}
 
+	if (!generic_phy_valid(&glue->phy) && glue->cfg->needs_phy) {
+		dev_err(dev, "no PHY described\n");
+		return -EINVAL;
+	}
+
 	if (generic_phy_valid(&glue->phy)) {
 		ret = generic_phy_init(&glue->phy);
 		if (ret)
@@ -392,11 +401,24 @@ static int musb_usb_probe(struct udevice *dev)
 	ret = musb_lowlevel_init(host);
 	if (!ret)
 		printf("MTK MUSB OTG (Host)\n");
+#elif CONFIG_IS_ENABLED(DM_USB_GADGET)
+	pdata.mode = MUSB_PERIPHERAL;
+	host->host = musb_init_controller(&pdata, &glue->dev, base);
+	if (IS_ERR_OR_NULL(host->host)) {
+		host->host = NULL;
+		return -EIO;
+	}
+
+	ret = usb_add_gadget_udc(&glue->dev, &host->host->g);
+	if (ret)
+		return ret;
 #else
 	pdata.mode = MUSB_PERIPHERAL;
 	host->host = musb_register(&pdata, &glue->dev, base);
-	if (!host->host)
+	if (IS_ERR_OR_NULL(host->host)) {
+		host->host = NULL;
 		return -EIO;
+	}
 
 	printf("MTK MUSB OTG (Peripheral)\n");
 #endif
@@ -412,6 +434,9 @@ static int musb_usb_remove(struct udevice *dev)
 	struct mtk_musb_glue *glue = dev_get_priv(dev);
 	struct musb_host_data *host = &glue->mdata;
 
+#if !defined(CONFIG_USB_MUSB_HOST) && CONFIG_IS_ENABLED(DM_USB_GADGET)
+	usb_del_gadget_udc(&host->host->g);
+#endif
 	musb_stop(host->host);
 	free(host->host);
 	host->host = NULL;
@@ -422,13 +447,37 @@ static int musb_usb_remove(struct udevice *dev)
 	return 0;
 }
 
+#if !defined(CONFIG_USB_MUSB_HOST) && CONFIG_IS_ENABLED(DM_USB_GADGET)
+static int mtk_musb_gadget_handle_interrupts(struct udevice *dev)
+{
+	struct mtk_musb_glue *glue = dev_get_priv(dev);
+	struct musb *musb = glue->mdata.host;
+
+	if (!musb || !musb->isr)
+		return -EINVAL;
+
+	musb->isr(0, musb);
+
+	return 0;
+}
+
+static const struct usb_gadget_generic_ops mtk_musb_gadget_ops = {
+	.handle_interrupts	= mtk_musb_gadget_handle_interrupts,
+};
+#endif
+
+static const struct mtk_musb_config mt6765_cfg = {
+	.config = &musb_config,
+	.needs_phy = true,
+};
+
 static const struct mtk_musb_config mt8518_cfg = {
 	.config = &musb_config,
 };
 
 static const struct udevice_id mtk_musb_ids[] = {
 	{ .compatible = "mediatek,mt6765-musb",
-	  .data = (ulong)&mt8518_cfg },
+	  .data = (ulong)&mt6765_cfg },
 	{ .compatible = "mediatek,mt8518-musb",
 	  .data = (ulong)&mt8518_cfg },
 	{ }
@@ -446,6 +495,8 @@ U_BOOT_DRIVER(mtk_musb) = {
 	.remove		= musb_usb_remove,
 #ifdef CONFIG_USB_MUSB_HOST
 	.ops		= &musb_usb_ops,
+#elif CONFIG_IS_ENABLED(DM_USB_GADGET)
+	.ops		= &mtk_musb_gadget_ops,
 #endif
 	.plat_auto	= sizeof(struct usb_plat),
 	.priv_auto	= sizeof(struct mtk_musb_glue),
