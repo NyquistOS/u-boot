@@ -68,6 +68,9 @@
 #define PA6_RG_U2_DISCTH		GENMASK(7, 4)
 #define PA6_RG_U2_SQTH			GENMASK(3, 0)
 
+#define U3P_U2PHYACR3			0x01c
+#define P2C_RG_PUPD_BIST_EN		BIT(12)
+
 #define U3P_U2PHYACR4			0x020
 #define P2C_RG_USB20_GPIO_CTL		BIT(9)
 #define P2C_USB20_GPIO_MODE		BIT(8)
@@ -325,6 +328,9 @@ static void u2_phy_instance_init(struct mtk_tphy *tphy,
 	clrbits_le32(u2_banks->com + U3P_USBPHYACR5, PA5_RG_U2_HS_100U_U3_EN);
 
 	clrbits_le32(u2_banks->com + U3P_U2PHYACR4, P2C_U2_GPIO_CTR_MSK);
+
+	/* leave the DP/DM pull-ups and -downs to the PHY, not the BIST */
+	clrbits_le32(u2_banks->com + U3P_U2PHYACR3, P2C_RG_PUPD_BIST_EN);
 
 	/* DP/DM BC1.1 path Disable */
 	clrsetbits_le32(u2_banks->com + U3P_USBPHYACR6,
