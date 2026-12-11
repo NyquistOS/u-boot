@@ -21,6 +21,7 @@
 #include <linux/printk.h>
 #include <linux/usb/gadget.h>
 #include <linux/usb/musb.h>
+#include <power/regulator.h>
 #include <usb.h>
 #include "linux-compat.h"
 #include "musb_core.h"
@@ -43,6 +44,7 @@ struct mtk_musb_glue {
 	struct musb_host_data mdata;
 	struct clk_bulk clks;
 	struct phy phy;
+	struct udevice *vusb33;
 	struct mtk_musb_config *cfg;
 	struct device dev;
 };
@@ -270,9 +272,19 @@ static int mtk_musb_init(struct musb *musb)
 
 	DBG_I("%s():\n", __func__);
 
+	if (glue->vusb33) {
+		ret = regulator_set_enable_if_allowed(glue->vusb33, true);
+		if (ret) {
+			dev_err(musb->controller, "failed to enable vusb33\n");
+			return ret;
+		}
+	}
+
 	ret = clk_enable_bulk(&glue->clks);
 	if (ret) {
 		dev_err(musb->controller, "failed to enable clocks\n");
+		if (glue->vusb33)
+			regulator_set_enable_if_allowed(glue->vusb33, false);
 		return ret;
 	}
 
@@ -292,6 +304,8 @@ static int mtk_musb_exit(struct musb *musb)
 	struct mtk_musb_glue *glue = to_mtk_musb_glue(musb->controller);
 
 	clk_disable_bulk(&glue->clks);
+	if (glue->vusb33)
+		regulator_set_enable_if_allowed(glue->vusb33, false);
 
 	return 0;
 }
@@ -370,6 +384,15 @@ static int musb_usb_probe(struct udevice *dev)
 	if (!generic_phy_valid(&glue->phy) && glue->cfg->needs_phy) {
 		dev_err(dev, "no PHY described\n");
 		return -EINVAL;
+	}
+
+	/* The PHY and the DP pull-up run from VUSB33 */
+	ret = device_get_supply_regulator(dev, "vusb33-supply", &glue->vusb33);
+	if (ret == -ENOENT) {
+		glue->vusb33 = NULL;
+	} else if (ret) {
+		dev_err(dev, "failed to get vusb33: %d\n", ret);
+		return ret;
 	}
 
 	if (generic_phy_valid(&glue->phy)) {
