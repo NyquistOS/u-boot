@@ -116,7 +116,7 @@ SECTIONS
 #ifdef CONFIG_MMU_PGPROT
 	.rodata ALIGN(CONSTANT(COMMONPAGESIZE)): {
 #else
-	.rodata ALIGN(8) : {
+	.rodata : {
 #endif
 		__start_rodata = .;
 		*(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*)))
