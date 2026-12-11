@@ -107,10 +107,18 @@
 
 #define U3P_U2PHYDTM1			0x06C
 #define P2C_RG_UART_EN			BIT(16)
+#define P2C_FORCE_VBUSVALID		BIT(13)
+#define P2C_FORCE_SESSEND		BIT(12)
+#define P2C_FORCE_BVALID		BIT(11)
+#define P2C_FORCE_AVALID		BIT(10)
 #define P2C_FORCE_IDDIG			BIT(9)
 #define P2C_RG_VBUSVALID		BIT(5)
 #define P2C_RG_SESSEND			BIT(4)
+#define P2C_RG_BVALID			BIT(3)
 #define P2C_RG_AVALID			BIT(2)
+#define P2C_FORCE_SESSION	\
+		(P2C_FORCE_VBUSVALID | P2C_FORCE_SESSEND | \
+		P2C_FORCE_BVALID | P2C_FORCE_AVALID)
 #define P2C_RG_IDDIG			BIT(1)
 
 #define U3P_U3_CHIP_GPIO_CTLD		0x0c
@@ -270,6 +278,7 @@ struct mtk_phy_instance {
 	struct clk da_ref_clk;	/* reference clock of analog phy */
 	u32 index;
 	u32 type;
+	bool force_vbus;
 
 	struct regmap *type_sw;
 	u32 type_sw_reg;
@@ -360,8 +369,8 @@ static void u2_phy_instance_power_on(struct mtk_tphy *tphy,
 	setbits_le32(u2_banks->com + U3P_USBPHYACR6,
 		     PA6_RG_U2_OTG_VBUSCMP_EN);
 
-	clrsetbits_le32(u2_banks->com + U3P_U2PHYDTM1,
-			P2C_RG_SESSEND, P2C_RG_VBUSVALID | P2C_RG_AVALID);
+	clrsetbits_le32(u2_banks->com + U3P_U2PHYDTM1, P2C_RG_SESSEND,
+			P2C_RG_VBUSVALID | P2C_RG_AVALID | P2C_RG_BVALID);
 
 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, instance->index);
 }
@@ -379,7 +388,8 @@ static void u2_phy_instance_power_off(struct mtk_tphy *tphy,
 		     PA6_RG_U2_OTG_VBUSCMP_EN);
 
 	clrsetbits_le32(u2_banks->com + U3P_U2PHYDTM1,
-			P2C_RG_VBUSVALID | P2C_RG_AVALID, P2C_RG_SESSEND);
+			P2C_RG_VBUSVALID | P2C_RG_AVALID | P2C_RG_BVALID,
+			P2C_RG_SESSEND);
 
 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, instance->index);
 }
@@ -395,13 +405,19 @@ static void u2_phy_instance_set_mode(struct mtk_tphy *tphy,
 	switch (mode) {
 	case PHY_MODE_USB_DEVICE:
 		tmp |= P2C_FORCE_IDDIG | P2C_RG_IDDIG;
+		/*
+		 * Without VBUS routed to the PHY, the session signals that
+		 * the power on/off code sets only count once forced
+		 */
+		if (instance->force_vbus)
+			tmp |= P2C_FORCE_SESSION;
 		break;
 	case PHY_MODE_USB_HOST:
 		tmp |= P2C_FORCE_IDDIG;
-		tmp &= ~P2C_RG_IDDIG;
+		tmp &= ~(P2C_RG_IDDIG | P2C_FORCE_SESSION);
 		break;
 	case PHY_MODE_USB_OTG:
-		tmp &= ~(P2C_FORCE_IDDIG | P2C_RG_IDDIG);
+		tmp &= ~(P2C_FORCE_IDDIG | P2C_RG_IDDIG | P2C_FORCE_SESSION);
 		break;
 	default:
 		return;
@@ -636,6 +652,7 @@ static void phy_parse_property(struct mtk_tphy *tphy,
 	ofnode_read_u32(node, "mediatek,eye-term", &instance->eye_term);
 	ofnode_read_u32(node, "mediatek,discth", &instance->discth);
 	ofnode_read_u32(node, "mediatek,pre-emphasis", &instance->pre_emphasis);
+	instance->force_vbus = ofnode_read_bool(node, "mediatek,force-vbus");
 
 	dev_dbg(tphy->dev, "vrt:%d, term:%d, disc:%d, emp:%d\n",
 		instance->eye_vrt, instance->eye_term,
