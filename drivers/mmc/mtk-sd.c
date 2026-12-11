@@ -793,8 +793,13 @@ static int msdc_dma_done(struct msdc_host *host, int events)
 		else
 			ret = -EBADRQC;
 
-		pr_err("MSDC: start data failure with %d, INT(0x%x), rawcmd=0x%x, arg=0x%x\n",
-		       ret, events, rawcmd, arg);
+		/* Sampling phases that fail are expected while tuning */
+		if (mmc_is_tuning_cmd(FIELD_GET(SDC_CMD_CMD, rawcmd)))
+			debug("MSDC: tuning data failure with %d, INT(0x%x), rawcmd=0x%x, arg=0x%x\n",
+			      ret, events, rawcmd, arg);
+		else
+			pr_err("MSDC: start data failure with %d, INT(0x%x), rawcmd=0x%x, arg=0x%x\n",
+			       ret, events, rawcmd, arg);
 	}
 
 	/* Clear DAT interrupt */
