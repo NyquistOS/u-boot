@@ -15,8 +15,8 @@
  * (and the volume wheel) move the cursor, Play/Pause selects.
  */
 &keypad {
-	linux,keymap = <MATRIX_KEY(0, 0, KEY_UP)
-			MATRIX_KEY(0, 1, KEY_DOWN)>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_DOWN)		/* Next */
+			MATRIX_KEY(0, 1, KEY_UP)>;		/* Previous */
 };
 
 &{/gpio-keys/key-play-pause} {

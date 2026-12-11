@@ -89,8 +89,9 @@
 	pinctrl-0 = <&keypad_pins>;
 	keypad,num-rows = <1>;
 	keypad,num-columns = <2>;
-	linux,keymap = <MATRIX_KEY(0, 0, KEY_PREVIOUSSONG)
-			MATRIX_KEY(0, 1, KEY_NEXTSONG)>;
+	/* Next is on column 0 and Previous on column 1, unlike in stock's map */
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_NEXTSONG)
+			MATRIX_KEY(0, 1, KEY_PREVIOUSSONG)>;
 	debounce-delay-ms = <32>;
 	status = "okay";
 };
