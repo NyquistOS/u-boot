@@ -38,3 +38,11 @@
 &uart0 {
 	bootph-all;
 };
+
+/*
+ * VBUS is not routed to the USB PHY: as MediaTek's preloader and LK do,
+ * force a valid session when the port is a device
+ */
+&u2port0 {
+	mediatek,force-vbus;
+};
