@@ -31,6 +31,10 @@
 #define MTK_DMA_INTR_STATUS_MSK		GENMASK(7, 0)
 #define MTK_DMA_INTR_UNMASK_SET_MSK	GENMASK(31, 24)
 
+/* MediaTek software reset register */
+#define MTK_MUSB_SWRST			0x74
+#define MTK_MUSB_SWRST_DISUSBRESET	BIT(0)
+
 #define DBG_I(fmt, ...) \
 	pr_info(fmt, ##__VA_ARGS__)
 
@@ -289,6 +293,16 @@ static int mtk_musb_init(struct musb *musb)
 	}
 
 	musb->isr = mtk_musb_interrupt;
+
+	/*
+	 * MediaTek's preloader and LK set DISUSBRESET and reset the controller
+	 * by software on each USB bus reset. Clear it so that the controller
+	 * resets its address, index, FIFOs and endpoint registers itself on a
+	 * bus reset, as the MUSB core code expects.
+	 */
+	musb_writew(musb->mregs, MTK_MUSB_SWRST,
+		    musb_readw(musb->mregs, MTK_MUSB_SWRST) &
+		    ~MTK_MUSB_SWRST_DISUSBRESET);
 
 	/* the DMA controller only reports completions it may interrupt for */
 	if (IS_ENABLED(CONFIG_USB_INVENTRA_DMA))
