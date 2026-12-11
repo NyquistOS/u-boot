@@ -14,6 +14,7 @@
 #include <dm.h>
 #include <log.h>
 #include <asm/io.h>
+#include <linux/delay.h>
 #include <dm/device-internal.h>
 #include <dm/lists.h>
 #include <dt-bindings/input/linux-event-codes.h>
@@ -197,6 +198,15 @@ static int mtk_keypad_probe(struct udevice *dev)
 			MTK_KPD_SEL_ROW | MTK_KPD_SEL_COL |
 			MTK_KPD_SEL_DOUBLE_KP_MODE,
 			MTK_KPD_SEL_ROWMASK(rows) | MTK_KPD_SEL_COLMASK(cols));
+
+	/*
+	 * KP_MEM is only valid once the controller has scanned the new
+	 * configuration (and the pins have settled to their new pulls) for a
+	 * debounce period. Keys are read right after probe, e.g. by the
+	 * button_cmd boot-time check, so wait for that here, as the MediaTek
+	 * preloader does (33 ms with the 32 ms default debounce).
+	 */
+	mdelay(debounce + 1);
 
 	return 0;
 }
