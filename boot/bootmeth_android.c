@@ -744,9 +744,16 @@ static int run_avb_verification(struct bootflow *bflow)
 		}
 		boot_state = AVB_GREEN;
 	} else {
-		/* When device is unlocked, we also accept verification errors */
+		/*
+		 * When the device is unlocked, boot the slot despite the
+		 * errors for which libavb returns its data: a failed
+		 * verification, a rollback index below the stored one, or
+		 * a vbmeta key other than the trusted one
+		 */
 		if (result != AVB_SLOT_VERIFY_RESULT_OK &&
-		    result != AVB_SLOT_VERIFY_RESULT_ERROR_VERIFICATION) {
+		    result != AVB_SLOT_VERIFY_RESULT_ERROR_VERIFICATION &&
+		    result != AVB_SLOT_VERIFY_RESULT_ERROR_ROLLBACK_INDEX &&
+		    result != AVB_SLOT_VERIFY_RESULT_ERROR_PUBLIC_KEY_REJECTED) {
 			printf("Unlocked verification failed, reason: %s\n",
 			       str_avb_slot_error(result));
 			ret = log_msg_ret("avb verify unlocked", -EIO);
