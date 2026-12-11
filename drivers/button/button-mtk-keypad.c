@@ -30,7 +30,12 @@
 #define  MTK_KPD_SEL_ROW	GENMASK(9, 4)
 #define  MTK_KPD_SEL_COLMASK(c)	GENMASK((c) + 9, 10)
 #define  MTK_KPD_SEL_ROWMASK(r)	GENMASK((r) + 3, 4)
-#define MTK_KPD_NUM_BITS	136
+/*
+ * KP_MEM1..KP_MEM4 hold 16 key bits each and KP_MEM5 the last 8: 72 keys,
+ * 8 rows of 9 columns, at 32-bit register offsets
+ */
+#define MTK_KPD_MEM_BITS	16
+#define MTK_KPD_NUM_BITS	72
 
 /* In single keypad mode, the state of key (row, col) is bit row * 9 + col */
 #define MTK_KPD_KEY_BIT(row, col)	((row) * 9 + (col))
@@ -68,9 +73,10 @@ static enum button_state_t mtk_keypad_key_get_state(struct udevice *dev)
 	struct mtk_keypad_key_plat *plat = dev_get_plat(dev);
 	u32 val;
 
-	val = readl(mtk_keypad_base(dev) + MTK_KPD_MEM + plat->bit / 32 * 4);
+	val = readl(mtk_keypad_base(dev) + MTK_KPD_MEM +
+		    plat->bit / MTK_KPD_MEM_BITS * 4);
 
-	return val & BIT(plat->bit % 32) ? BUTTON_OFF : BUTTON_ON;
+	return val & BIT(plat->bit % MTK_KPD_MEM_BITS) ? BUTTON_OFF : BUTTON_ON;
 }
 
 static int mtk_keypad_key_get_code(struct udevice *dev)
