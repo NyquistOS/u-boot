@@ -190,5 +190,6 @@
 
 &usb {
 	dr_mode = "peripheral";
+	vusb33-supply = <&mt6357_vusb33_reg>;
 	status = "okay";
 };
