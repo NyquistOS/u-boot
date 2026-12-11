@@ -839,6 +839,22 @@ b_host:
 			}
 		}
 	}
+#elif CONFIG_IS_ENABLED(USB_MUSB_GADGET)
+	/*
+	 * Without the OTG state machine, a peripheral only has to follow
+	 * the host: forget the address, configuration and endpoint state on
+	 * a bus reset, so that the host can enumerate it again, and tell the
+	 * gadget driver when the host goes away.
+	 */
+	if ((int_usb & MUSB_INTR_DISCONNECT) && !(devctl & MUSB_DEVCTL_HM)) {
+		handled = IRQ_HANDLED;
+		musb_g_disconnect(musb);
+	}
+
+	if ((int_usb & MUSB_INTR_RESET) && !(devctl & MUSB_DEVCTL_HM)) {
+		handled = IRQ_HANDLED;
+		musb_g_reset(musb);
+	}
 #endif
 
 #if 0
