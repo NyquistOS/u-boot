@@ -113,9 +113,13 @@ static int mtk_wdt_start(struct udevice *dev, u64 timeout_ms, ulong flags)
 
 	mtk_wdt_reset(dev);
 
-	/* Enable watchdog reset signal */
-	setbits_le32(priv->base + MTK_WDT_MODE,
-		     WDT_MODE_EN | WDT_MODE_KEY | WDT_MODE_EXTEN);
+	/*
+	 * Enable the watchdog reset signal. Dual mode, which the MediaTek
+	 * preloader turns on, would make the first timeout an interrupt only.
+	 */
+	clrsetbits_le32(priv->base + MTK_WDT_MODE,
+			WDT_MODE_IRQ_EN | WDT_MODE_DUAL_EN,
+			WDT_MODE_EN | WDT_MODE_KEY | WDT_MODE_EXTEN);
 
 	return 0;
 }
@@ -133,7 +137,8 @@ static int mtk_wdt_probe(struct udevice *dev)
 
 	/* Clear status */
 	clrsetbits_le32(priv->base + MTK_WDT_MODE,
-			WDT_MODE_IRQ_EN | WDT_MODE_EXTPOL, WDT_MODE_KEY);
+			WDT_MODE_IRQ_EN | WDT_MODE_DUAL_EN | WDT_MODE_EXTPOL,
+			WDT_MODE_KEY);
 
 	return mtk_wdt_stop(dev);
 }
