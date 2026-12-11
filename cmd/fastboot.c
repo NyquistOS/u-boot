@@ -60,7 +60,8 @@ static int do_fastboot_tcp(int argc, char *const argv[],
 #endif
 
 static int do_fastboot_usb(int argc, char *const argv[],
-			   uintptr_t buf_addr, size_t buf_size)
+			   uintptr_t buf_addr, size_t buf_size,
+			   ulong timeout_ms)
 {
 	int controller_index;
 	char *usb_controller;
@@ -82,7 +83,8 @@ static int do_fastboot_usb(int argc, char *const argv[],
 		return CMD_RET_FAILURE;
 	}
 
-	ret = fastboot_usb_run(controller_index, (void *)buf_addr, buf_size);
+	ret = fastboot_usb_run(controller_index, (void *)buf_addr, buf_size,
+			       timeout_ms);
 
 	return ret ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
 }
@@ -92,6 +94,7 @@ static int do_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 {
 	uintptr_t buf_addr = (uintptr_t)NULL;
 	size_t buf_size = 0;
+	ulong timeout_ms = 0;
 
 	if (argc < 2)
 		return CMD_RET_USAGE;
@@ -112,6 +115,12 @@ static int do_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 				if (--argc <= 0)
 					return CMD_RET_USAGE;
 				buf_size = hextoul(*++argv, NULL);
+				goto NXTARG;
+
+			case 't':
+				if (--argc <= 0)
+					return CMD_RET_USAGE;
+				timeout_ms = dectoul(*++argv, NULL);
 				goto NXTARG;
 
 			default:
@@ -139,15 +148,18 @@ NXTARG:
 		argc--;
 	}
 
-	return do_fastboot_usb(argc, argv, buf_addr, buf_size);
+	return do_fastboot_usb(argc, argv, buf_addr, buf_size, timeout_ms);
 }
 
 U_BOOT_CMD(
 	fastboot, CONFIG_SYS_MAXARGS, 1, do_fastboot,
 	"run as a fastboot usb or udp device",
-	"[-l addr] [-s size] usb <controller> | udp\n"
+	"[-l addr] [-s size] [-t ms] usb <controller> | udp\n"
 	"\taddr - address of buffer used during data transfers ("
 	__stringify(CONFIG_FASTBOOT_BUF_ADDR) ")\n"
 	"\tsize - size of buffer used during data transfers ("
-	__stringify(CONFIG_FASTBOOT_BUF_SIZE) ")"
+	__stringify(CONFIG_FASTBOOT_BUF_SIZE) ")\n"
+	"\tms - USB only: give up if the host has not sent a command within ms\n"
+	"\t     milliseconds of the start or of setting up the USB device\n"
+	"\t     (default: wait indefinitely)"
 );

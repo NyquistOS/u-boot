@@ -264,6 +264,7 @@ int fastboot_init(void *buf_addr, u32 buf_size)
 				       (void *)CONFIG_FASTBOOT_BUF_ADDR;
 	fastboot_buf_size = buf_size ? buf_size : CONFIG_FASTBOOT_BUF_SIZE;
 	fastboot_set_progress_callback(NULL);
+	fastboot_clear_host_connected();
 
 	/* The buffer must not overlap memory reserved by U-Boot or firmware */
 	if (CONFIG_IS_ENABLED(LMB) &&

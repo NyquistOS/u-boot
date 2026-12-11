@@ -11,14 +11,17 @@
 #include <fastboot.h>
 #include <g_dnl.h>
 #include <stdio.h>
+#include <time.h>
 #include <linux/errno.h>
 #include <linux/printk.h>
 #include <linux/usb/gadget.h>
 #include <u-boot/schedule.h>
 
-int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size)
+int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
+		     ulong timeout_ms)
 {
 	struct udevice *udc;
+	ulong start;
 	int ret;
 
 	ret = udc_device_get_by_index(controller_index, &udc);
@@ -42,7 +45,19 @@ int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size)
 		goto out_unregister;
 	}
 
+	start = get_timer(0);
 	while (!g_dnl_detach()) {
+		/*
+		 * The host gets timeout_ms from the start, or from when it
+		 * last set up the USB device, to send its first command
+		 */
+		if (timeout_ms && !fastboot_host_connected() &&
+		    get_timer(fastboot_host_enumerated_at() ?: start) >
+		    timeout_ms) {
+			puts("\rNo fastboot host, continuing.\n");
+			ret = -ETIMEDOUT;
+			break;
+		}
 #ifndef CONFIG_XPL_BUILD
 		/* SPL callers own the session lifetime and may have no console. */
 		if (CONFIG_IS_ENABLED(CMD_FASTBOOT_ABORT_KEYED)) {

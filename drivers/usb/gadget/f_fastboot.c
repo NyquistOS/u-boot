@@ -358,6 +358,8 @@ static int fastboot_set_alt(struct usb_function *f,
 	if (ret)
 		goto err;
 
+	fastboot_host_enumerated();
+
 	return 0;
 err:
 	fastboot_disable(f);

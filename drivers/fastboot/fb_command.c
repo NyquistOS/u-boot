@@ -16,6 +16,7 @@
 #include <memalign.h>
 #include <part.h>
 #include <stdlib.h>
+#include <time.h>
 #include <video_console.h>
 #include <vsprintf.h>
 #include <linux/printk.h>
@@ -213,6 +214,31 @@ static const struct fastboot_command commands[FASTBOOT_COMMAND_COUNT] = {
 };
 #endif
 
+static bool fastboot_command_received;
+static ulong fastboot_enumerated_at;
+
+bool fastboot_host_connected(void)
+{
+	return fastboot_command_received;
+}
+
+void fastboot_host_enumerated(void)
+{
+	/* zero means not enumerated */
+	fastboot_enumerated_at = get_timer(0) ?: 1;
+}
+
+ulong fastboot_host_enumerated_at(void)
+{
+	return fastboot_enumerated_at;
+}
+
+void fastboot_clear_host_connected(void)
+{
+	fastboot_command_received = false;
+	fastboot_enumerated_at = 0;
+}
+
 /**
  * fastboot_handle_command - Handle fastboot command
  *
@@ -226,6 +252,7 @@ int fastboot_handle_command(char *cmd_string, char *response)
 	int i;
 	char *cmd_parameter;
 
+	fastboot_command_received = true;
 	cmd_parameter = cmd_string;
 	strsep(&cmd_parameter, ":");
 

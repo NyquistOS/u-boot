@@ -146,9 +146,41 @@ int fastboot_init(void *buf_addr, u32 buf_size);
  * @controller_index: USB gadget controller index
  * @buf_addr: Pointer to download buffer, or NULL for default
  * @buf_size: Size of download buffer, or zero for default
- * Return: 0 on success, or a negative error code
+ * @timeout_ms: Give up if the host has not sent a command within this many
+ *		milliseconds of the start, or of the host last setting up the
+ *		USB device, or zero to wait for the host indefinitely
+ * Return: 0 on success, -ETIMEDOUT if no host showed up in time, or another
+ *	   negative error code
  */
-int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size);
+int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
+		     ulong timeout_ms);
+
+/**
+ * fastboot_host_connected() - check if the host has sent a command
+ *
+ * Return: true once a command has been received since fastboot_init()
+ */
+bool fastboot_host_connected(void);
+
+/**
+ * fastboot_host_enumerated() - record that the host has set up the device
+ *
+ * Called by the transport when the host configures the fastboot interface.
+ */
+void fastboot_host_enumerated(void);
+
+/**
+ * fastboot_host_enumerated_at() - when the host last set up the device
+ *
+ * Return: get_timer() value of the last fastboot_host_enumerated() call since
+ *	   fastboot_init(), or zero if there was none
+ */
+ulong fastboot_host_enumerated_at(void);
+
+/**
+ * fastboot_clear_host_connected() - forget the host's commands and set-ups
+ */
+void fastboot_clear_host_connected(void);
 
 /**
  * fastboot_boot() - Execute fastboot boot command
