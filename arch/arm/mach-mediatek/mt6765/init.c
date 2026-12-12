@@ -23,8 +23,10 @@
 #include <stdio.h>
 #include <video.h>
 #include <asm/global_data.h>
+#include <asm/io.h>
 #include <asm/system.h>
 #include <dm/uclass-internal.h>
+#include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
 #include <linux/libfdt.h>
@@ -250,11 +252,85 @@ int arch_misc_init(void)
 	return 0;
 }
 
+/*
+ * The MSDC0 pins have two pinouts, selected by a pin trap that the SoC latches
+ * at reset: with trap bits 14:13 clear the pads carry MSDC0 in GPIO mode 2,
+ * with the data lines in a different order than in mode 1. The preloader
+ * reads the trap to pick the mode, but Linux cannot, so MediaTek's LK
+ * rewrites the pinctrl-names of the first MT6765 MMC node for it: a node with
+ * six states lists the mode 1 pinout in states 0-2 and the mode 2 pinout in
+ * states 3-5, and LK swaps the two halves of the names when the trap selects
+ * mode 2. Do the same, so "default" always names the pinout in use. Unlike
+ * LK, leave a node with any other number of states alone.
+ */
+#define MT6765_MSDC0_TRAP		0x100056f0
+#define MT6765_MSDC0_TRAP_MODE1		GENMASK(14, 13)
+#define MT6765_MSDC0_BASE		0x11230000
+#define MT6765_MSDC0_PINCTRL_STATES	6
+
+static int mt6765_fixup_msdc0_pinctrl(void *blob)
+{
+	const int half = MT6765_MSDC0_PINCTRL_STATES / 2;
+	struct fdt_resource res;
+	const char *names;
+	char *swapped, *p;
+	int node, len, ret, i;
+
+	if (readl(MT6765_MSDC0_TRAP) & MT6765_MSDC0_TRAP_MODE1)
+		return 0;
+
+	fdt_for_each_node_by_compatible(node, blob, -1, "mediatek,mt6765-mmc") {
+		if (!fdt_get_resource(blob, node, "reg", 0, &res) &&
+		    res.start == MT6765_MSDC0_BASE)
+			break;
+	}
+	if (node < 0)
+		return 0;
+
+	names = fdt_getprop(blob, node, "pinctrl-names", &len);
+	if (!names ||
+	    fdt_stringlist_count(blob, node, "pinctrl-names") !=
+	    MT6765_MSDC0_PINCTRL_STATES) {
+		log_warning("MSDC0 pins in mode 2, but the OS devicetree has no mode 2 pinctrl states\n");
+		return 0;
+	}
+
+	swapped = malloc(len);
+	if (!swapped)
+		return -ENOMEM;
+
+	p = swapped;
+	for (i = 0; i < MT6765_MSDC0_PINCTRL_STATES; i++) {
+		const char *name = fdt_stringlist_get(blob, node,
+						      "pinctrl-names",
+						      (i + half) %
+						      MT6765_MSDC0_PINCTRL_STATES,
+						      NULL);
+
+		strcpy(p, name);
+		p += strlen(name) + 1;
+	}
+
+	ret = fdt_setprop(blob, node, "pinctrl-names", swapped, len);
+	free(swapped);
+	if (ret) {
+		log_err("Cannot set the MSDC0 pinctrl-names: %s\n",
+			fdt_strerror(ret));
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 int ft_system_setup(void *blob, struct bd_info *bd)
 {
 	const struct mt6765_rsv_region *rgn;
 	const char *compatible;
 	int i, ret;
+
+	ret = mt6765_fixup_msdc0_pinctrl(blob);
+	if (ret)
+		return ret;
 
 	for (i = 0; i < num_rsv_regions; i++) {
 		rgn = &rsv_regions[i];

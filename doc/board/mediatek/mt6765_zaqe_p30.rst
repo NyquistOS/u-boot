@@ -176,6 +176,12 @@ What the kernel gets, for an Android Common Kernel (GKI):
   preloader's ``pstore`` region, 0x47c90000, 0xe0000 bytes); other ranges
   get a new node. ``/chosen`` gets ``linux,initrd-start`` and
   ``linux,initrd-end``, and ``kaslr-seed`` (see above).
+* The eMMC pins (MSDC0) have two pinouts, selected by a pin trap that the
+  SoC latches at reset; the P30 uses the one in GPIO mode 2. As MediaTek's
+  LK does, U-Boot then swaps the first and second halves of the six
+  ``pinctrl-names`` of the eMMC node (``mmc@11230000``), so that
+  ``default`` names the mode 2 pinout. The kernel devicetree lists the
+  mode 1 states first and the mode 2 states last.
 
 Display
 -------
