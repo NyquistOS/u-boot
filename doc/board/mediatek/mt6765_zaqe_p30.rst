@@ -129,6 +129,9 @@ U-Boot boots right away (``bootdelay`` is 0) with the Android bootmeth:
   by the preloader (``mediatek,boot-mode`` in the BL31 devicetree), for
   example after an A/B rollback. Recovery is entered by writing
   ``boot-recovery`` to the bootloader message, as Android itself does.
+  Fastboot mode clears the ``bootonce-bootloader`` request that Android
+  writes to the bootloader message besides the reboot mode, so that the next
+  boot starts Android again.
 * The kernel gets ``androidboot.serialno`` (from the ``proinfo`` partition
   like stock LK, or from the eMMC CID if that holds none; the same number is
   the USB serial number), ``androidboot.bootreason`` (from the TOPRGU reset
