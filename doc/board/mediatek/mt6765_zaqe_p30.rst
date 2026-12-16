@@ -87,17 +87,22 @@ in the header must be 0xffffffff: the preloader then loads the payload at its
 default address (0x48000000), while an explicit address in that area trips
 its overlap check.
 
-The preloader of this unit does not verify the ``lk`` image (secure boot is
-disabled in the efuses), so no certificate is appended. On a device with
-secure boot enabled the image would have to be signed like MediaTek's
-``lk-verified.img``.
+Secure boot is disabled in the efuses, but while the device's ``seccfg`` is
+locked the preloader still verifies the ``lk`` and ``tee`` images, against the
+certificates of MediaTek's verified-boot format: a key certificate signed with
+the board's root key, then a certificate over the image header and payload
+signed with that key (like the BSP's ``lk-verified.img``). On such a device
+``u-boot-lk.img`` and the BL31 image must be wrapped and signed that way, with
+the board's keys; the preloader refuses an unsigned image and the device does
+not boot. With ``seccfg`` unlocked, the plain ``u-boot-lk.img`` boots.
 
 Flashing
 --------
 
-Write ``u-boot-lk.img`` to the ``lk_a`` and ``lk_b`` partitions (1 MiB each),
-or at least to the one of the active slot, for example from the stock LK's
-fastboot or with a MediaTek download tool.
+Write the image to the ``lk_a`` and ``lk_b`` partitions (1 MiB each), or at
+least to the one of the active slot, for example from the stock LK's or
+U-Boot's fastboot or with a MediaTek download tool. Android A/B updates can
+carry both images, so that each slot has the bootloaders of its system.
 
 Booting
 -------
