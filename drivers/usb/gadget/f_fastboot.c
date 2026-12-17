@@ -399,15 +399,31 @@ static int fastboot_add(struct usb_configuration *c)
 }
 DECLARE_GADGET_BIND_CALLBACK(usb_dnl_fastboot, fastboot_add);
 
+static void fastboot_tx_dequeued(struct usb_ep *ep, struct usb_request *req)
+{
+}
+
 static int fastboot_tx_write(const char *buffer, unsigned int buffer_size)
 {
 	struct usb_request *in_req = fastboot_func->in_req;
+	void (*complete)(struct usb_ep *ep, struct usb_request *req);
 	int ret;
+
+	/*
+	 * The previous response may still be queued, as the controller can
+	 * report the host's next command before the end of that response
+	 * (MUSB handles RX interrupts before TX ones). Take it back without
+	 * running the completion the caller may already have set for this
+	 * response, such as the reset after a reboot command, which would
+	 * then come before the response is sent.
+	 */
+	complete = in_req->complete;
+	in_req->complete = fastboot_tx_dequeued;
+	usb_ep_dequeue(fastboot_func->in_ep, in_req);
+	in_req->complete = complete;
 
 	memcpy(in_req->buf, buffer, buffer_size);
 	in_req->length = buffer_size;
-
-	usb_ep_dequeue(fastboot_func->in_ep, in_req);
 
 	ret = usb_ep_queue(fastboot_func->in_ep, in_req, 0);
 	if (ret)
