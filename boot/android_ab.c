@@ -580,6 +580,92 @@ int ab_set_active_slot(struct blk_desc *dev_desc,
 	return ret;
 }
 
+/**
+ * ab_merge_message_rw() - Read or write the Virtual A/B message
+ *
+ * @dev_desc: Device of the misc partition
+ * @part_info: The misc partition
+ * @buf: Cache-aligned buffer of one block, holding the message at its start
+ * @write: Write @buf instead of reading it
+ *
+ * Return: 0 on success, or a negative on error
+ */
+static int ab_merge_message_rw(struct blk_desc *dev_desc,
+			       const struct disk_partition *part_info,
+			       void *buf, bool write)
+{
+	lbaint_t blk;
+	ulong ret;
+
+	if (SYSTEM_SPACE_OFFSET_IN_MISC % part_info->blksz ||
+	    part_info->blksz < sizeof(struct misc_virtual_ab_message))
+		return -EINVAL;
+	blk = SYSTEM_SPACE_OFFSET_IN_MISC / part_info->blksz;
+	if (blk >= part_info->size)
+		return -EINVAL;
+
+	if (write)
+		ret = blk_dwrite(dev_desc, part_info->start + blk, 1, buf);
+	else
+		ret = blk_dread(dev_desc, part_info->start + blk, 1, buf);
+
+	return ret == 1 ? 0 : -EIO;
+}
+
+/**
+ * ab_merge_message_is_valid() - Check a Virtual A/B message
+ *
+ * @msg: The message
+ *
+ * Return: true if Android has initialized it
+ */
+static bool ab_merge_message_is_valid(const struct misc_virtual_ab_message *msg)
+{
+	return msg->version == MISC_VIRTUAL_AB_MESSAGE_VERSION &&
+	       msg->magic == MISC_VIRTUAL_AB_MAGIC_HEADER;
+}
+
+int ab_get_merge_status(struct blk_desc *dev_desc,
+			struct disk_partition *part_info)
+{
+	ALLOC_CACHE_ALIGN_BUFFER_PAD(u8, buf, part_info->blksz, 1);
+	struct misc_virtual_ab_message *msg = (void *)buf;
+	int active, ret;
+
+	ret = ab_merge_message_rw(dev_desc, part_info, buf, false);
+	if (ret)
+		return ret;
+	if (!ab_merge_message_is_valid(msg))
+		return AB_MERGE_NONE;
+
+	if (msg->merge_status == AB_MERGE_SNAPSHOTTED) {
+		active = ab_get_active_slot(dev_desc, part_info);
+		if (active == msg->source_slot)
+			return AB_MERGE_NONE;
+	}
+
+	return msg->merge_status;
+}
+
+int ab_set_merge_status(struct blk_desc *dev_desc,
+			struct disk_partition *part_info,
+			enum ab_merge_status status)
+{
+	ALLOC_CACHE_ALIGN_BUFFER_PAD(u8, buf, part_info->blksz, 1);
+	struct misc_virtual_ab_message *msg = (void *)buf;
+	int ret;
+
+	ret = ab_merge_message_rw(dev_desc, part_info, buf, false);
+	if (ret)
+		return ret;
+	if (!ab_merge_message_is_valid(msg))
+		return -ENODATA;
+
+	msg->merge_status = status;
+
+	return ab_merge_message_rw(dev_desc, part_info, buf, true);
+}
+
 int ab_dump_abc(struct blk_desc *dev_desc, struct disk_partition *part_info)
 {
 	struct bootloader_control *abc;

@@ -18,6 +18,15 @@ struct slot_metadata;
 /* Number of slots */
 #define NUM_SLOTS 2
 
+/* The state of a snapshot-based (Virtual A/B) update, Android's MergeStatus */
+enum ab_merge_status {
+	AB_MERGE_NONE = 0,
+	AB_MERGE_UNKNOWN,
+	AB_MERGE_SNAPSHOTTED,
+	AB_MERGE_MERGING,
+	AB_MERGE_CANCELLED,
+};
+
 /**
  * ab_select_slot() - Select the slot where to boot from.
  *
@@ -86,6 +95,35 @@ int ab_set_active_slot(struct blk_desc *dev_desc,
  * Return: true if ab_select_slot() may select the slot
  */
 bool ab_slot_is_bootable(const struct slot_metadata *slot);
+
+/**
+ * ab_get_merge_status() - Read the state of a snapshot-based update
+ * @dev_desc: Device description pointer
+ * @part_info: Partition information
+ *
+ * Reads the Virtual A/B message in the misc partition. As Android's boot
+ * control does, an update that was snapshotted from the slot that is now
+ * active again is reported as none: the snapshots are thrown away when it
+ * boots.
+ *
+ * Return: The merge status (enum ab_merge_status), AB_MERGE_NONE if there is
+ * no valid message, or a negative on error
+ */
+int ab_get_merge_status(struct blk_desc *dev_desc,
+			struct disk_partition *part_info);
+
+/**
+ * ab_set_merge_status() - Record the state of a snapshot-based update
+ * @dev_desc: Device description pointer
+ * @part_info: Partition information
+ * @status: The merge status (enum ab_merge_status)
+ *
+ * Return: 0 on success, -ENODATA if there is no valid Virtual A/B message, or
+ * another negative on error
+ */
+int ab_set_merge_status(struct blk_desc *dev_desc,
+			struct disk_partition *part_info,
+			enum ab_merge_status status);
 
 /**
  * ab_dump_abc() - Dump ABC information for specific partition.

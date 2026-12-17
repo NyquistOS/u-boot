@@ -179,6 +179,22 @@ struct bootloader_control {
     uint32_t crc32_le;
 } __attribute__((packed));
 
+/*
+ * The Virtual A/B message, in the system space of the misc partition: the
+ * state of a snapshot-based update (IBootControl's MergeStatus).
+ */
+#define SYSTEM_SPACE_OFFSET_IN_MISC (32 * 1024)
+#define MISC_VIRTUAL_AB_MESSAGE_VERSION 2
+#define MISC_VIRTUAL_AB_MAGIC_HEADER 0x56740AB0
+
+struct misc_virtual_ab_message {
+    uint8_t version;
+    uint32_t magic;
+    uint8_t merge_status;  // IBootControl 1.1, MergeStatus enum.
+    uint8_t source_slot;   // Slot number when merge_status was written.
+    uint8_t reserved[57];
+} __attribute__((packed));
+
 #ifndef __UBOOT__
 #if (__STDC_VERSION__ >= 201112L) || defined(__cplusplus)
 static_assert(sizeof(struct bootloader_control) ==
