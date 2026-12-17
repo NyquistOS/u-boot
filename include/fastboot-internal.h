@@ -18,6 +18,30 @@ extern u32 fastboot_buf_size;
  */
 extern void (*fastboot_progress_callback)(const char *msg);
 
+struct blk_desc;
+struct disk_partition;
+
+/**
+ * fastboot_slot_number() - Parse a slot name
+ *
+ * @slot: Slot name, such as "a" or "_a"
+ *
+ * Return: the slot number, or -EINVAL if @slot does not name a slot
+ */
+int fastboot_slot_number(const char *slot);
+
+/**
+ * fastboot_ab_get_part_info() - Look up the partition with the A/B metadata
+ *
+ * @dev_desc: Pointer to returned blk_desc pointer
+ * @part_info: Pointer to returned struct disk_partition
+ * @response: Pointer to fastboot response buffer, filled on failure
+ *
+ * Return: 0 on success, or a negative on error
+ */
+int fastboot_ab_get_part_info(struct blk_desc **dev_desc,
+			      struct disk_partition *part_info, char *response);
+
 /**
  * fastboot_getvar_all() - Writes current variable being listed from "all" to response.
  *

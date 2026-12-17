@@ -10,11 +10,14 @@
  * Rob Herring <robh@kernel.org>
  */
 
+#include <android_ab.h>
 #include <bcb.h>
 #include <command.h>
 #include <cpu_func.h>
 #include <env.h>
 #include <fastboot.h>
+#include <fastboot-internal.h>
+#include <fb_mmc.h>
 #include <lmb.h>
 #include <mapmem.h>
 #include <net.h>
@@ -80,6 +83,33 @@ void fastboot_okay(const char *reason, char *response)
 		fastboot_response("OKAY", response, "%s", reason);
 	else
 		fastboot_response("OKAY", response, NULL);
+}
+
+int fastboot_slot_number(const char *slot)
+{
+	if (slot && slot[0] == '_')
+		slot++;
+	if (!slot || !slot[0] || slot[1] || slot[0] < 'a' ||
+	    slot[0] >= 'a' + NUM_SLOTS)
+		return -EINVAL;
+
+	return slot[0] - 'a';
+}
+
+int fastboot_ab_get_part_info(struct blk_desc **dev_desc,
+			      struct disk_partition *part_info, char *response)
+{
+	if (!CONFIG_IS_ENABLED(ANDROID_AB) ||
+	    !CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)) {
+		fastboot_fail("A/B not supported", response);
+		return -ENOSYS;
+	}
+
+	if (fastboot_mmc_get_part_info(BCB_PART_NAME, dev_desc, part_info,
+				       response) < 0)
+		return -ENODEV;
+
+	return 0;
 }
 
 /**

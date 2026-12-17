@@ -3,6 +3,7 @@
  * Copyright (C) 2016 The Android Open Source Project
  */
 
+#include <android_ab.h>
 #include <command.h>
 #include <console.h>
 #include <dm.h>
@@ -44,6 +45,7 @@ static u32 fastboot_bytes_received;
 static u32 fastboot_bytes_expected;
 
 static void okay(char *, char *);
+static void set_active(char *, char *);
 static void boot_image(char *, char *);
 static void getvar(char *, char *);
 static void download(char *, char *);
@@ -163,7 +165,7 @@ static const struct fastboot_command commands[FASTBOOT_COMMAND_COUNT] = {
 	},
 	[FASTBOOT_COMMAND_SET_ACTIVE] =  {
 		.command = "set_active",
-		.dispatch = okay
+		.dispatch = set_active
 	},
 	[FASTBOOT_COMMAND_OEM_FORMAT] = {
 		.command = "oem format",
@@ -319,6 +321,44 @@ void fastboot_multiresponse(int cmd, char *response)
 static void okay(char *cmd_parameter, char *response)
 {
 	fastboot_okay(NULL, response);
+}
+
+/**
+ * set_active() - Make a slot the one to boot from
+ *
+ * @cmd_parameter: Pointer to command parameter, the slot
+ * @response: Pointer to fastboot response buffer
+ *
+ * Without A/B support, accept the command and do nothing.
+ */
+static void __maybe_unused set_active(char *cmd_parameter, char *response)
+{
+	struct blk_desc *dev_desc;
+	struct disk_partition part_info;
+	int slot;
+
+	if (!CONFIG_IS_ENABLED(ANDROID_AB) ||
+	    !CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)) {
+		fastboot_okay(NULL, response);
+		return;
+	}
+
+	slot = fastboot_slot_number(cmd_parameter);
+	if (slot < 0) {
+		fastboot_fail("invalid slot", response);
+		return;
+	}
+
+	if (flashing_refuse_if_locked(response))
+		return;
+
+	if (fastboot_ab_get_part_info(&dev_desc, &part_info, response))
+		return;
+
+	if (ab_set_active_slot(dev_desc, &part_info, slot))
+		fastboot_fail("cannot set the active slot", response);
+	else
+		fastboot_okay(NULL, response);
 }
 
 /**

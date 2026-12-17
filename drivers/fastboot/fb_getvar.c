@@ -3,6 +3,8 @@
  * Copyright (C) 2016 The Android Open Source Project
  */
 
+#include <android_ab.h>
+#include <android_bootloader_message.h>
 #include <env.h>
 #include <fastboot.h>
 #include <fastboot-internal.h>
@@ -25,6 +27,10 @@ static void getvar_product(char *var_parameter, char *response);
 static void getvar_platform(char *var_parameter, char *response);
 static void getvar_current_slot(char *var_parameter, char *response);
 static void getvar_has_slot(char *var_parameter, char *response);
+static void getvar_slot_count(char *var_parameter, char *response);
+static void getvar_slot_successful(char *var_parameter, char *response);
+static void getvar_slot_unbootable(char *var_parameter, char *response);
+static void getvar_slot_retry_count(char *var_parameter, char *response);
 static void getvar_partition_type(char *part_name, char *response);
 static void getvar_partition_size(char *part_name, char *response);
 static void getvar_is_userspace(char *var_parameter, char *response);
@@ -73,6 +79,24 @@ static const struct {
 		.variable = "current-slot",
 		.dispatch = getvar_current_slot,
 		.list = true
+#if CONFIG_IS_ENABLED(ANDROID_AB) && CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)
+	}, {
+		.variable = "slot-count",
+		.dispatch = getvar_slot_count,
+		.list = true
+	}, {
+		.variable = "slot-successful",
+		.dispatch = getvar_slot_successful,
+		.list = false
+	}, {
+		.variable = "slot-unbootable",
+		.dispatch = getvar_slot_unbootable,
+		.list = false
+	}, {
+		.variable = "slot-retry-count",
+		.dispatch = getvar_slot_retry_count,
+		.list = false
+#endif
 #if CONFIG_IS_ENABLED(FASTBOOT_FLASH)
 	}, {
 		.variable = "has-slot",
@@ -207,8 +231,102 @@ static void getvar_platform(char *var_parameter, char *response)
 
 static void getvar_current_slot(char *var_parameter, char *response)
 {
-	/* A/B not implemented, for now always return "a" */
-	fastboot_okay("a", response);
+	struct blk_desc *dev_desc;
+	struct disk_partition part_info;
+	char slot[2] = { 0 };
+	int ret;
+
+	if (!CONFIG_IS_ENABLED(ANDROID_AB) ||
+	    !CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)) {
+		/* Without A/B, report the one slot there is */
+		fastboot_okay("a", response);
+		return;
+	}
+
+	if (fastboot_ab_get_part_info(&dev_desc, &part_info, response))
+		return;
+
+	/* The slot the next boot starts: the first one if there is no metadata */
+	ret = ab_get_active_slot(dev_desc, &part_info);
+	if (ret == -ENODATA)
+		ret = 0;
+	if (ret < 0) {
+		fastboot_fail("no bootable slot", response);
+		return;
+	}
+
+	slot[0] = BOOT_SLOT_NAME(ret);
+	fastboot_okay(slot, response);
+}
+
+static void __maybe_unused getvar_slot_count(char *var_parameter,
+					     char *response)
+{
+	fastboot_response("OKAY", response, "%d", NUM_SLOTS);
+}
+
+/**
+ * getvar_slot_metadata() - Read the A/B metadata of the slot a variable names
+ *
+ * @slot: Slot name, the variable's parameter
+ * @metadata: Place to store the metadata
+ * @response: Pointer to fastboot response buffer, filled on failure
+ *
+ * Return: 0 on success, or a negative on error
+ */
+static int __maybe_unused getvar_slot_metadata(char *slot,
+					       struct slot_metadata *metadata,
+					       char *response)
+{
+	struct blk_desc *dev_desc;
+	struct disk_partition part_info;
+	int num, ret;
+
+	num = fastboot_slot_number(slot);
+	if (num < 0) {
+		fastboot_fail("invalid slot", response);
+		return num;
+	}
+
+	ret = fastboot_ab_get_part_info(&dev_desc, &part_info, response);
+	if (ret)
+		return ret;
+
+	ret = ab_get_slot_metadata(dev_desc, &part_info, num, metadata);
+	if (ret)
+		fastboot_fail("no valid A/B metadata", response);
+
+	return ret;
+}
+
+static void __maybe_unused getvar_slot_successful(char *var_parameter,
+						  char *response)
+{
+	struct slot_metadata metadata;
+
+	if (!getvar_slot_metadata(var_parameter, &metadata, response))
+		fastboot_okay(metadata.successful_boot ? "yes" : "no",
+			      response);
+}
+
+static void __maybe_unused getvar_slot_unbootable(char *var_parameter,
+						  char *response)
+{
+	struct slot_metadata metadata;
+
+	if (!getvar_slot_metadata(var_parameter, &metadata, response))
+		fastboot_okay(ab_slot_is_bootable(&metadata) ? "no" : "yes",
+			      response);
+}
+
+static void __maybe_unused getvar_slot_retry_count(char *var_parameter,
+						   char *response)
+{
+	struct slot_metadata metadata;
+
+	if (!getvar_slot_metadata(var_parameter, &metadata, response))
+		fastboot_response("OKAY", response, "%d",
+				  metadata.tries_remaining);
 }
 
 static void __maybe_unused getvar_has_slot(char *part_name, char *response)
