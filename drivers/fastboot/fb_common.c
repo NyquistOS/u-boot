@@ -112,6 +112,35 @@ int fastboot_ab_get_part_info(struct blk_desc **dev_desc,
 	return 0;
 }
 
+int fastboot_merge_status(char *response)
+{
+	struct blk_desc *dev_desc;
+	struct disk_partition part_info;
+	int ret;
+
+	ret = fastboot_ab_get_part_info(&dev_desc, &part_info, response);
+	if (ret)
+		return ret;
+
+	ret = ab_get_merge_status(dev_desc, &part_info);
+	if (ret < 0)
+		fastboot_fail("cannot read the update state", response);
+
+	return ret;
+}
+
+const char *fastboot_merge_status_name(int status)
+{
+	switch (status) {
+	case AB_MERGE_SNAPSHOTTED:
+		return "snapshotted";
+	case AB_MERGE_MERGING:
+		return "merging";
+	default:
+		return "none";
+	}
+}
+
 /**
  * fastboot_set_reboot_flag() - Set flag to indicate reboot-bootloader
  *

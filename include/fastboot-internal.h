@@ -43,6 +43,24 @@ int fastboot_ab_get_part_info(struct blk_desc **dev_desc,
 			      struct disk_partition *part_info, char *response);
 
 /**
+ * fastboot_merge_status() - Read the state of a snapshot-based update
+ *
+ * @response: Pointer to fastboot response buffer, filled on failure
+ *
+ * Return: the merge status (enum ab_merge_status), or a negative on error
+ */
+int fastboot_merge_status(char *response);
+
+/**
+ * fastboot_merge_status_name() - Name a merge status as fastboot reports it
+ *
+ * @status: The merge status (enum ab_merge_status)
+ *
+ * Return: "snapshotted", "merging" or "none"
+ */
+const char *fastboot_merge_status_name(int status);
+
+/**
  * fastboot_getvar_all() - Writes current variable being listed from "all" to response.
  *
  * @response: Pointer to fastboot response buffer

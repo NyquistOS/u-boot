@@ -4,6 +4,7 @@
  */
 
 #include <android_ab.h>
+#include <bcb.h>
 #include <command.h>
 #include <console.h>
 #include <dm.h>
@@ -46,6 +47,7 @@ static u32 fastboot_bytes_expected;
 
 static void okay(char *, char *);
 static void set_active(char *, char *);
+static void snapshot_update(char *, char *);
 static void boot_image(char *, char *);
 static void getvar(char *, char *);
 static void download(char *, char *);
@@ -213,6 +215,10 @@ static const struct fastboot_command commands[FASTBOOT_COMMAND_COUNT] = {
 					      (flashing_get_unlock_ability),
 					      (NULL))
 	},
+	[FASTBOOT_COMMAND_SNAPSHOT_UPDATE] = {
+		.command = "snapshot-update",
+		.dispatch = snapshot_update
+	},
 };
 #endif
 
@@ -359,6 +365,56 @@ static void __maybe_unused set_active(char *cmd_parameter, char *response)
 		fastboot_fail("cannot set the active slot", response);
 	else
 		fastboot_okay(NULL, response);
+}
+
+/**
+ * snapshot_update() - Report or cancel a snapshot-based update
+ *
+ * @cmd_parameter: Pointer to command parameter: none, "cancel" or "merge"
+ * @response: Pointer to fastboot response buffer
+ *
+ * Without a parameter, reports the state of the update, as
+ * "getvar snapshot-update-status" does. "cancel" gives a pending or merging
+ * update up, which unblocks flashing and erasing userdata, metadata and misc;
+ * a cancelled merge leaves the system unbootable until it is flashed again.
+ * Only fastbootd can finish a merge.
+ */
+static void __maybe_unused snapshot_update(char *cmd_parameter,
+					   char *response)
+{
+	struct blk_desc *dev_desc;
+	struct disk_partition part_info;
+	int status;
+
+	status = fastboot_merge_status(response);
+	if (status < 0)
+		return;
+
+	if (!cmd_parameter || !cmd_parameter[0]) {
+		fastboot_okay(fastboot_merge_status_name(status), response);
+	} else if (!strcmp(cmd_parameter, "cancel")) {
+		if (status != AB_MERGE_SNAPSHOTTED &&
+		    status != AB_MERGE_MERGING) {
+			fastboot_okay(NULL, response);
+			return;
+		}
+		if (fastboot_ab_get_part_info(&dev_desc, &part_info, response))
+			return;
+		if (ab_set_merge_status(dev_desc, &part_info,
+					AB_MERGE_CANCELLED))
+			fastboot_fail("cannot cancel the update", response);
+		else
+			fastboot_okay(NULL, response);
+	} else if (!strcmp(cmd_parameter, "merge")) {
+		if (status != AB_MERGE_MERGING)
+			fastboot_fail("No snapshot merge is in progress",
+				      response);
+		else
+			fastboot_fail("merge in fastbootd: fastboot reboot fastboot",
+				      response);
+	} else {
+		fastboot_fail("expected cancel or merge", response);
+	}
 }
 
 /**
@@ -523,9 +579,48 @@ void fastboot_data_complete(char *response)
  * Writes the previously downloaded image to the partition indicated by
  * cmd_parameter. Writes to response.
  */
+/**
+ * refuse_during_update() - Keep a snapshot-based update's state from loss
+ *
+ * @name: Partition to be flashed or erased
+ * @response: Pointer to fastboot response buffer, filled on refusal
+ *
+ * While a snapshot-based (Virtual A/B) update is pending or merging, its
+ * snapshots live on userdata and its state on metadata and misc: refuse to
+ * flash or erase those, as Android's fastbootd does, until the update is
+ * cancelled ("fastboot snapshot-update cancel").
+ *
+ * Return: true if the command must not go on
+ */
+static bool refuse_during_update(const char *name, char *response)
+{
+	int status;
+
+	if (!CONFIG_IS_ENABLED(ANDROID_AB) ||
+	    !CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC) || !name)
+		return false;
+
+	if (strcmp(name, "userdata") && strcmp(name, "metadata") &&
+	    strcmp(name, "misc") && strcmp(name, BCB_PART_NAME))
+		return false;
+
+	status = fastboot_merge_status(response);
+	if (status < 0)
+		return true;
+	if (status != AB_MERGE_SNAPSHOTTED && status != AB_MERGE_MERGING)
+		return false;
+
+	fastboot_response("FAIL", response,
+			  "%s: a snapshot update is in progress", name);
+	return true;
+}
+
 static void __maybe_unused flash(char *cmd_parameter, char *response)
 {
 	if (flashing_refuse_if_locked(response))
+		return;
+
+	if (refuse_during_update(cmd_parameter, response))
 		return;
 
 	if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_BLOCK))
@@ -572,6 +667,9 @@ static void __maybe_unused erase_partition(const char *name, char *response)
 static void __maybe_unused erase(char *cmd_parameter, char *response)
 {
 	if (flashing_refuse_if_locked(response))
+		return;
+
+	if (refuse_during_update(cmd_parameter, response))
 		return;
 
 	erase_partition(cmd_parameter, response);

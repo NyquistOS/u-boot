@@ -31,6 +31,7 @@ static void getvar_slot_count(char *var_parameter, char *response);
 static void getvar_slot_successful(char *var_parameter, char *response);
 static void getvar_slot_unbootable(char *var_parameter, char *response);
 static void getvar_slot_retry_count(char *var_parameter, char *response);
+static void getvar_snapshot_update_status(char *var_parameter, char *response);
 static void getvar_partition_type(char *part_name, char *response);
 static void getvar_partition_size(char *part_name, char *response);
 static void getvar_is_userspace(char *var_parameter, char *response);
@@ -96,6 +97,10 @@ static const struct {
 		.variable = "slot-retry-count",
 		.dispatch = getvar_slot_retry_count,
 		.list = false
+	}, {
+		.variable = "snapshot-update-status",
+		.dispatch = getvar_snapshot_update_status,
+		.list = true
 #endif
 #if CONFIG_IS_ENABLED(FASTBOOT_FLASH)
 	}, {
@@ -327,6 +332,15 @@ static void __maybe_unused getvar_slot_retry_count(char *var_parameter,
 	if (!getvar_slot_metadata(var_parameter, &metadata, response))
 		fastboot_response("OKAY", response, "%d",
 				  metadata.tries_remaining);
+}
+
+static void __maybe_unused getvar_snapshot_update_status(char *var_parameter,
+							 char *response)
+{
+	int status = fastboot_merge_status(response);
+
+	if (status >= 0)
+		fastboot_okay(fastboot_merge_status_name(status), response);
 }
 
 static void __maybe_unused getvar_has_slot(char *part_name, char *response)
