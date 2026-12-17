@@ -18,9 +18,31 @@ The current implementation supports the following standard commands:
 - ``getvar``
 - ``reboot``
 - ``reboot-bootloader``
-- ``set_active`` (only a stub implementation which always succeeds)
+- ``set_active``
+- ``snapshot-update`` (with A/B)
 - ``ucmd`` (if enabled)
 - ``acmd`` (if enabled)
+
+A/B
+^^^
+
+With ``CONFIG_ANDROID_AB`` and eMMC flashing (``CONFIG_FASTBOOT_FLASH_MMC``),
+the slots are those of the A/B metadata in the BCB partition
+(``CONFIG_BCB_PART_NAME``):
+
+- ``getvar current-slot`` reports the slot the next boot starts, and
+  ``getvar slot-count``, ``slot-successful:<slot>``, ``slot-unbootable:<slot>``
+  and ``slot-retry-count:<slot>`` its metadata.
+- ``set_active:<slot>`` makes a slot active as Android's boot control does.
+- ``getvar snapshot-update-status`` reports the state of a Virtual A/B update
+  (``none``, ``snapshotted`` or ``merging``), from the Virtual A/B message in the
+  same partition, and ``snapshot-update cancel`` gives the update up. While an
+  update is pending or merging, ``flash`` and ``erase`` refuse ``userdata``,
+  ``metadata`` and ``misc`` (and the BCB partition), as fastbootd does. Only
+  fastbootd finishes a merge (``snapshot-update merge``).
+
+Without A/B, ``current-slot`` is always ``a`` and ``set_active`` succeeds
+without doing anything.
 
 The following OEM commands are supported (if enabled):
 
@@ -91,8 +113,8 @@ proper. A board which needs a different SPL memory layout must pass explicit
 values. Unlike the command-line invocation, an SPL session cannot be aborted
 from the local console.
 
-SPL supports ``getvar``, ``download``, ``continue`` and the ``set_active``
-stub. The ``continue`` command ends the session and returns control to the
+SPL supports ``getvar``, ``download``, ``continue`` and ``set_active``, which
+there always succeeds without doing anything. The ``continue`` command ends the session and returns control to the
 caller. The ``flash`` and ``erase`` commands are available when their SPL
 backend is enabled. A recognized command whose optional backend is disabled is
 reported as unsupported. Commands omitted from the SPL table, including
