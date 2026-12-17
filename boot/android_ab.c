@@ -10,6 +10,7 @@
 #include <part.h>
 #include <memalign.h>
 #include <linux/err.h>
+#include <linux/kernel.h>
 #include <u-boot/crc.h>
 
 /**
@@ -22,6 +23,10 @@
  *
  * Return: crc32 sum
  */
+/* What Android's boot control gives the slot it makes active */
+#define AB_ACTIVE_PRIORITY	15
+#define AB_ACTIVE_TRIES		6
+
 static uint32_t ab_control_compute_crc(struct bootloader_control *abc)
 {
 	return crc32(0, (void *)abc, offsetof(typeof(*abc), crc32_le));
@@ -202,7 +207,7 @@ static int ab_compare_slots(const struct slot_metadata *a,
  *
  * Return: true if the slot can be booted
  */
-static bool ab_slot_is_bootable(const struct slot_metadata *slot)
+bool ab_slot_is_bootable(const struct slot_metadata *slot)
 {
 	if (slot->verity_corrupted)
 		return false;
@@ -217,13 +222,53 @@ static bool ab_slot_is_bootable(const struct slot_metadata *slot)
 	return slot->tries_remaining || slot->successful_boot;
 }
 
+/**
+ * ab_pick_slot() - Find the slot to boot from
+ *
+ * @abc: Valid bootloader control block
+ *
+ * Return: the bootable slot with the highest priority, or -1 if there is none
+ */
+static int ab_pick_slot(const struct bootloader_control *abc)
+{
+	int slot = -1;
+	int i;
+
+	for (i = 0; i < min_t(int, abc->nb_slot, ARRAY_SIZE(abc->slot_info));
+	     ++i) {
+		if (!ab_slot_is_bootable(&abc->slot_info[i])) {
+			log_debug("ANDROID: unbootable slot %d tries: %d, ",
+				  i, abc->slot_info[i].tries_remaining);
+			log_debug("corrupt: %d, ",
+				  abc->slot_info[i].verity_corrupted);
+			log_debug("successful: %d\n",
+				  abc->slot_info[i].successful_boot);
+			continue;
+		}
+		log_debug("ANDROID: bootable slot %d pri: %d, tries: %d, ",
+			  i, abc->slot_info[i].priority,
+			  abc->slot_info[i].tries_remaining);
+		log_debug("corrupt: %d, successful: %d\n",
+			  abc->slot_info[i].verity_corrupted,
+			  abc->slot_info[i].successful_boot);
+
+		if (slot < 0 ||
+		    ab_compare_slots(&abc->slot_info[i],
+				     &abc->slot_info[slot]) < 0) {
+			slot = i;
+		}
+	}
+
+	return slot;
+}
+
 int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 		   bool dec_tries)
 {
 	struct bootloader_control *abc = NULL;
 	struct bootloader_control *backup_abc = NULL;
 	u32 crc32_le;
-	int slot, i, ret;
+	int slot, ret;
 	bool store_needed = false;
 	bool valid_backup = false;
 	char slot_suffix[4];
@@ -313,30 +358,7 @@ int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 		store_needed = true;
 	}
 
-	slot = -1;
-	for (i = 0; i < abc->nb_slot; ++i) {
-		if (!ab_slot_is_bootable(&abc->slot_info[i])) {
-			log_debug("ANDROID: unbootable slot %d tries: %d, ",
-				  i, abc->slot_info[i].tries_remaining);
-			log_debug("corrupt: %d, ",
-				  abc->slot_info[i].verity_corrupted);
-			log_debug("successful: %d\n",
-				  abc->slot_info[i].successful_boot);
-			continue;
-		}
-		log_debug("ANDROID: bootable slot %d pri: %d, tries: %d, ",
-			  i, abc->slot_info[i].priority,
-			  abc->slot_info[i].tries_remaining);
-		log_debug("corrupt: %d, successful: %d\n",
-			  abc->slot_info[i].verity_corrupted,
-			  abc->slot_info[i].successful_boot);
-
-		if (slot < 0 ||
-		    ab_compare_slots(&abc->slot_info[i],
-				     &abc->slot_info[slot]) < 0) {
-			slot = i;
-		}
-	}
+	slot = ab_pick_slot(abc);
 
 	if (slot >= 0 && !abc->slot_info[slot].successful_boot) {
 		log_err("ANDROID: Attempting slot %c, tries remaining %d\n",
@@ -400,6 +422,162 @@ int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
 		return -EINVAL;
 
 	return slot;
+}
+
+/**
+ * ab_control_is_valid() - Check a bootloader control block
+ *
+ * @abc: Bootloader control block
+ *
+ * Return: true if its CRC-32 matches and it has a known magic and version
+ */
+static bool ab_control_is_valid(struct bootloader_control *abc)
+{
+	return abc->crc32_le == ab_control_compute_crc(abc) &&
+	       abc->magic == BOOT_CTRL_MAGIC &&
+	       abc->version <= BOOT_CTRL_VERSION;
+}
+
+/**
+ * ab_control_load() - Load a valid boot_control from disk into memory
+ *
+ * @dev_desc: Device where to read the boot_control struct from
+ * @part_info: Partition in 'dev_desc' where to read from
+ * @abc: pointer to pointer to bootloader_control data, as
+ *       ab_control_create_from_disk() returns it
+ *
+ * Takes the backup copy (ANDROID_AB_BACKUP_OFFSET) if the primary one is not
+ * valid. Unlike ab_select_slot(), writes nothing back.
+ *
+ * Return: 0 on success, -ENODATA if no copy is valid, or another negative on
+ *         error
+ */
+static int ab_control_load(struct blk_desc *dev_desc,
+			   const struct disk_partition *part_info,
+			   struct bootloader_control **abc)
+{
+	struct bootloader_control *backup_abc;
+	int ret;
+
+	ret = ab_control_create_from_disk(dev_desc, part_info, abc, 0);
+	if (ret < 0)
+		return ret;
+	if (ab_control_is_valid(*abc))
+		return 0;
+
+	if (CONFIG_ANDROID_AB_BACKUP_OFFSET) {
+		ret = ab_control_create_from_disk(dev_desc, part_info,
+						  &backup_abc,
+						  CONFIG_ANDROID_AB_BACKUP_OFFSET);
+		if (ret < 0) {
+			free(*abc);
+			return ret;
+		}
+		if (ab_control_is_valid(backup_abc)) {
+			memcpy(*abc, backup_abc, sizeof(**abc));
+			free(backup_abc);
+			return 0;
+		}
+		free(backup_abc);
+	}
+
+	free(*abc);
+	return -ENODATA;
+}
+
+int ab_get_active_slot(struct blk_desc *dev_desc,
+		       struct disk_partition *part_info)
+{
+	struct bootloader_control *abc;
+	int slot, ret;
+
+	ret = ab_control_load(dev_desc, part_info, &abc);
+	if (ret < 0)
+		return ret;
+
+	slot = ab_pick_slot(abc);
+	free(abc);
+
+	return slot < 0 ? -EINVAL : slot;
+}
+
+int ab_get_slot_metadata(struct blk_desc *dev_desc,
+			 struct disk_partition *part_info, int slot,
+			 struct slot_metadata *metadata)
+{
+	struct bootloader_control *abc;
+	int ret;
+
+	ret = ab_control_load(dev_desc, part_info, &abc);
+	if (ret < 0)
+		return ret;
+
+	if (slot < 0 ||
+	    slot >= min_t(int, abc->nb_slot, ARRAY_SIZE(abc->slot_info))) {
+		ret = -EINVAL;
+	} else {
+		*metadata = abc->slot_info[slot];
+		ret = 0;
+	}
+	free(abc);
+
+	return ret;
+}
+
+int ab_set_active_slot(struct blk_desc *dev_desc,
+		       struct disk_partition *part_info, int slot)
+{
+	struct bootloader_control *abc;
+	int active, nb_slot, i, ret;
+
+	ret = ab_control_load(dev_desc, part_info, &abc);
+	if (ret == -ENODATA) {
+		log_err("ANDROID: No valid A/B metadata, re-initializing it.\n");
+		ret = ab_control_create_from_disk(dev_desc, part_info, &abc, 0);
+		if (ret < 0)
+			return ret;
+		ab_control_default(abc);
+	} else if (ret < 0) {
+		return ret;
+	}
+
+	nb_slot = min_t(int, abc->nb_slot, ARRAY_SIZE(abc->slot_info));
+	if (slot < 0 || slot >= nb_slot) {
+		free(abc);
+		return -EINVAL;
+	}
+
+	/*
+	 * As Android's boot control does: the slot gets the highest priority
+	 * and a fresh set of tries, any other slot that had the highest
+	 * priority one less, and the successful boot flag is left as it is.
+	 * The verity corruption flag is cleared for a slot that is not the
+	 * active one already, so that making that one active again (to cancel
+	 * an update) keeps it.
+	 */
+	active = ab_pick_slot(abc);
+	for (i = 0; i < nb_slot; ++i) {
+		if (i != slot &&
+		    abc->slot_info[i].priority >= AB_ACTIVE_PRIORITY)
+			abc->slot_info[i].priority = AB_ACTIVE_PRIORITY - 1;
+	}
+	abc->slot_info[slot].priority = AB_ACTIVE_PRIORITY;
+	abc->slot_info[slot].tries_remaining = AB_ACTIVE_TRIES;
+	if (slot != active)
+		abc->slot_info[slot].verity_corrupted = 0;
+
+	memset(abc->slot_suffix, 0, sizeof(abc->slot_suffix));
+	abc->slot_suffix[0] = '_';
+	abc->slot_suffix[1] = BOOT_SLOT_NAME(slot);
+	abc->crc32_le = ab_control_compute_crc(abc);
+
+	ret = ab_control_store(dev_desc, part_info, abc, 0);
+	if (!ret && CONFIG_ANDROID_AB_BACKUP_OFFSET)
+		ret = ab_control_store(dev_desc, part_info, abc,
+				       CONFIG_ANDROID_AB_BACKUP_OFFSET);
+	free(abc);
+
+	return ret;
 }
 
 int ab_dump_abc(struct blk_desc *dev_desc, struct disk_partition *part_info)

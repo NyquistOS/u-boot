@@ -10,6 +10,7 @@
 
 struct blk_desc;
 struct disk_partition;
+struct slot_metadata;
 
 /* Android standard boot slot names are 'a', 'b', 'c', ... */
 #define BOOT_SLOT_NAME(slot_num) ('a' + (slot_num))
@@ -35,6 +36,56 @@ struct disk_partition;
  */
 int ab_select_slot(struct blk_desc *dev_desc, struct disk_partition *part_info,
                    bool dec_tries);
+
+/**
+ * ab_get_active_slot() - Find the slot that the next boot will start
+ * @dev_desc: Device description pointer
+ * @part_info: Partition information
+ *
+ * The slot ab_select_slot() would select, but the metadata is only read: no
+ * boot attempt is registered and nothing is repaired.
+ *
+ * Return: The slot number (>= 0) on success, -ENODATA if the A/B metadata is
+ * not valid, or another negative on error
+ */
+int ab_get_active_slot(struct blk_desc *dev_desc,
+		       struct disk_partition *part_info);
+
+/**
+ * ab_get_slot_metadata() - Read the A/B metadata of a slot
+ * @dev_desc: Device description pointer
+ * @part_info: Partition information
+ * @slot: Slot number
+ * @metadata: Place to store the metadata of the slot
+ *
+ * Return: 0 on success, -ENODATA if the A/B metadata is not valid, or another
+ * negative on error
+ */
+int ab_get_slot_metadata(struct blk_desc *dev_desc,
+			 struct disk_partition *part_info, int slot,
+			 struct slot_metadata *metadata);
+
+/**
+ * ab_set_active_slot() - Make a slot the one to boot from
+ * @dev_desc: Device description pointer
+ * @part_info: Partition information
+ * @slot: Slot number
+ *
+ * Updates the A/B metadata as Android's boot control does when it sets the
+ * active slot. Metadata that is not valid is first re-initialized.
+ *
+ * Return: 0 on success, or a negative on error
+ */
+int ab_set_active_slot(struct blk_desc *dev_desc,
+		       struct disk_partition *part_info, int slot);
+
+/**
+ * ab_slot_is_bootable() - Check whether a slot can be booted
+ * @slot: The slot metadata
+ *
+ * Return: true if ab_select_slot() may select the slot
+ */
+bool ab_slot_is_bootable(const struct slot_metadata *slot);
 
 /**
  * ab_dump_abc() - Dump ABC information for specific partition.
