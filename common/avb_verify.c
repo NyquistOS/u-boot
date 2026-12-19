@@ -1277,6 +1277,82 @@ AvbOps *avb_ops_alloc(enum uclass_id uclass_id, int dev_num)
 	return &ops_data->ops;
 }
 
+/* Security patch level properties of the boot images, by preference */
+static const char *const avb_patchlevel_props[] = {
+	"com.android.build.boot.security_patch",
+	"com.android.build.init_boot.security_patch",
+};
+
+/* Parse a "YYYY-MM-DD" security patch level into YYYYMMDD, 0 if malformed */
+static u32 avb_parse_patchlevel(const char *str, size_t len)
+{
+	u32 val = 0;
+	size_t i;
+
+	if (len != 10 || str[4] != '-' || str[7] != '-')
+		return 0;
+
+	for (i = 0; i < len; i++) {
+		if (i == 4 || i == 7)
+			continue;
+		if (str[i] < '0' || str[i] > '9')
+			return 0;
+		val = val * 10 + (str[i] - '0');
+	}
+
+	return val;
+}
+
+static u32 avb_boot_patchlevel(const AvbSlotVerifyData *data)
+{
+	const char *val;
+	size_t i, n, len;
+
+	for (i = 0; i < ARRAY_SIZE(avb_patchlevel_props); i++) {
+		for (n = 0; n < data->num_vbmeta_images; n++) {
+			val = avb_property_lookup(data->vbmeta_images[n].vbmeta_data,
+						  data->vbmeta_images[n].vbmeta_size,
+						  avb_patchlevel_props[i], 0,
+						  &len);
+			if (val)
+				return avb_parse_patchlevel(val, len);
+		}
+	}
+
+	return 0;
+}
+
+void avb_get_root_of_trust(const AvbSlotVerifyData *data,
+			   enum avb_boot_state boot_state, bool unlocked,
+			   struct avb_root_of_trust *rot)
+{
+	const u8 *pk_data;
+	size_t pk_len;
+
+	memset(rot, 0, sizeof(*rot));
+	rot->boot_state = boot_state;
+	rot->unlocked = unlocked;
+	if (!data || !data->num_vbmeta_images)
+		return;
+
+	avb_slot_verify_data_calculate_vbmeta_digest(data,
+						     AVB_DIGEST_TYPE_SHA256,
+						     rot->vbmeta_digest);
+	rot->boot_patchlevel = avb_boot_patchlevel(data);
+
+	if (!unlocked &&
+	    avb_vbmeta_image_verify(data->vbmeta_images[0].vbmeta_data,
+				    data->vbmeta_images[0].vbmeta_size,
+				    &pk_data, &pk_len) ==
+	    AVB_VBMETA_VERIFY_RESULT_OK)
+		sha256_csum_wd(pk_data, pk_len, rot->key_digest,
+			       CHUNKSZ_SHA256);
+}
+
+__weak void board_avb_root_of_trust(const struct avb_root_of_trust *rot)
+{
+}
+
 void avb_ops_free(AvbOps *ops)
 {
 	struct AvbOpsData *ops_data;

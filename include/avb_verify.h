@@ -105,6 +105,50 @@ void avb_ops_free(AvbOps *ops);
  */
 AvbIOResult avb_read_root_key_digest(AvbOps *ops, uint8_t *digest);
 
+/**
+ * struct avb_root_of_trust - What verified boot established, for the TEE
+ *
+ * The fields of the KeyMint RootOfTrust, which a TEE binds its keys to.
+ *
+ * @boot_state: verified boot state
+ * @unlocked: whether the device is unlocked
+ * @boot_patchlevel: security patch level of the boot image, as YYYYMMDD, or 0
+ *	if the vbmeta images do not hold one
+ * @key_digest: SHA-256 digest of the public key the top-level vbmeta image is
+ *	signed with, or all zeroes if the device is unlocked
+ * @vbmeta_digest: SHA-256 digest of all vbmeta images (androidboot.vbmeta.digest)
+ */
+struct avb_root_of_trust {
+	enum avb_boot_state boot_state;
+	bool unlocked;
+	u32 boot_patchlevel;
+	u8 key_digest[AVB_SHA256_DIGEST_SIZE];
+	u8 vbmeta_digest[AVB_SHA256_DIGEST_SIZE];
+};
+
+/**
+ * avb_get_root_of_trust() - Get the root of trust of a verified slot
+ *
+ * @data: what avb_slot_verify() returned, or NULL if it returned nothing
+ * @boot_state: the verified boot state the slot is booted with
+ * @unlocked: whether the device is unlocked
+ * @rot: returns the root of trust
+ */
+void avb_get_root_of_trust(const AvbSlotVerifyData *data,
+			   enum avb_boot_state boot_state, bool unlocked,
+			   struct avb_root_of_trust *rot);
+
+/**
+ * board_avb_root_of_trust() - Hand the root of trust of a slot to the board
+ *
+ * Called once a slot is verified and about to be booted, so that the board
+ * can pass the root of trust on to its TEE before the OS starts. A later call
+ * replaces the earlier one, as only the last slot verified is booted.
+ *
+ * @rot: root of trust of the slot
+ */
+void board_avb_root_of_trust(const struct avb_root_of_trust *rot);
+
 char *avb_set_state(AvbOps *ops, enum avb_boot_state boot_state);
 char *avb_set_enforce_verity(const char *cmdline);
 char *avb_set_ignore_corruption(const char *cmdline);

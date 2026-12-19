@@ -654,6 +654,7 @@ static int run_avb_verification(struct bootflow *bflow)
 	struct AvbOps *avb_ops;
 	AvbSlotVerifyResult result;
 	AvbSlotVerifyData *out_data = NULL;
+	struct avb_root_of_trust rot;
 	enum avb_boot_state boot_state;
 	char *extra_args;
 	char slot_suffix[3] = "";
@@ -761,6 +762,9 @@ static int run_avb_verification(struct bootflow *bflow)
 		}
 		boot_state = AVB_ORANGE;
 	}
+
+	avb_get_root_of_trust(out_data, boot_state, unlocked, &rot);
+	board_avb_root_of_trust(&rot);
 
 	extra_args = avb_set_state(avb_ops, boot_state);
 	if (extra_args) {
