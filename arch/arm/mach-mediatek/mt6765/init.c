@@ -12,6 +12,7 @@
  * from it is copied before U-Boot starts loading images.
  */
 
+#include <bootm.h>
 #include <dm.h>
 #include <fdt_support.h>
 #include <fdtdec.h>
@@ -53,6 +54,13 @@ struct mt6765_rsv_region {
 
 static struct mt6765_rsv_region *rsv_regions;
 static int num_rsv_regions;
+
+/* Hand BL31 what it needs from the bootloader, right before the OS starts */
+void arch_preboot_os(void)
+{
+	mt6765_spm_fw_handoff();
+	mt6765_boot_info_handoff();
+}
 
 static const void *mt6765_handoff_fdt(void)
 {

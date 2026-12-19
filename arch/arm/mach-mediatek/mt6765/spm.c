@@ -24,6 +24,7 @@
 #include <part.h>
 #include <linux/arm-smccc.h>
 #include <linux/sizes.h>
+#include "mt6765.h"
 
 #define MTK_SIP_KERNEL_SPM_ARGS		0xc200022a
 #define SPM_ARGS_SPMFW_INIT		1
@@ -116,7 +117,7 @@ static void *spmfw_load(u32 *sizep)
 	return buf;
 }
 
-void arch_preboot_os(void)
+void mt6765_spm_fw_handoff(void)
 {
 	struct arm_smccc_res res;
 	ulong addr = 0;
