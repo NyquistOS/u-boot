@@ -17,6 +17,7 @@
 #include <mmc.h>
 #include <div64.h>
 #include <linux/compat.h>
+#include <linux/ctype.h>
 #include <android_image.h>
 
 #define BOOT_PARTITION_NAME "boot"
@@ -75,6 +76,25 @@ static int raw_part_get_info_by_name(struct blk_desc *dev_desc,
 	return 0;
 }
 
+/*
+ * Whether @name has the form of a device specification, "<dev>[.<hwpart>]",
+ * followed by ":<part>" or "#<name>" or not, with <dev> a hex number. Any
+ * other name can only be a partition name.
+ */
+static bool is_dev_spec(const char *name)
+{
+	const char *p = name;
+
+	if (p[0] == '0' && tolower(p[1]) == 'x')
+		p += 2;
+	if (!isxdigit(*p))
+		return false;
+	while (isxdigit(*p))
+		p++;
+
+	return *p == '\0' || *p == '.' || *p == ':' || *p == '#';
+}
+
 static int do_get_part_info(struct blk_desc **dev_desc, const char *name,
 			    struct disk_partition *info)
 {
@@ -93,7 +113,15 @@ static int do_get_part_info(struct blk_desc **dev_desc, const char *name,
 			return ret;
 	}
 
-	/* Then try dev.hwpart:part */
+	/*
+	 * Then try dev.hwpart:part. Only for a device specification: the
+	 * parser reports any other name as an error on the console, though
+	 * looking up a partition that does not exist is routine (getvar
+	 * has-slot tries <name>_a first).
+	 */
+	if (!is_dev_spec(name))
+		return -ENOENT;
+
 	ret = part_get_info_by_dev_and_name_or_num("mmc", name, dev_desc,
 						   info, true);
 	return ret;
