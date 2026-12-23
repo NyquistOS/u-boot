@@ -16,6 +16,7 @@
 #include <linux/bitops.h>
 #include <linux/ctype.h>
 #include <power/pmic.h>
+#include "ui/ui.h"
 
 /*
  * The factory stores the serial number in the proinfo partition of the
@@ -110,6 +111,7 @@ int misc_init_r(void)
 	char serialno[PROINFO_SERIALNO_LEN + 1];
 	struct mmc *mmc;
 
+	mt6765_ui_init();
 	board_id_setup();
 	usb_power_setup();
 

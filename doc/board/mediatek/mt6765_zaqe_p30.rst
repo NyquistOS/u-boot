@@ -196,16 +196,26 @@ What the kernel gets, for an Android Common Kernel (GKI):
 Display
 -------
 
-The device has no accessible UART, so the console is shown on the display as
-well (``stdout`` and ``stderr`` are ``serial,vidconsole``): the U-Boot logo,
-the boot menu and the fastboot and recovery mode messages all appear on it.
+The console is on the UART only, whose pads are inside the device. The display
+shows the logo from the moment U-Boot starts it until the OS draws its first
+frame, or one of the screens of the ``bootui`` command
+(``board/mediatek/mt6765/ui``): fastboot, the boot menu, and a menu for when
+Android does not start. ``mkassets.py`` there makes ``assets.bin.gz``, the
+pictures and glyphs that are linked into U-Boot.
 
-The frame buffer is scanned out by the overlay (OVL0) and the RDMA0 engines
-straight to DSI0, bypassing the colour engines, and the panel is set up with
-the command table of the stock boot loader. The DSI driver shuts the display
-pipeline down before the OS starts, as Linux cannot take over a running
-pipeline, so no ``simple-framebuffer`` node is passed on and the panel stays
-dark until the kernel display driver takes over.
+The frame buffer is scanned out by the overlay (OVL0), and goes through the
+engines that the Linux driver uses as well (OVL0 2L, RDMA0, COLOR0, CCORR0,
+AAL0, GAMMA0 and DITHER0) to DSI0, so that Linux can take over the running
+pipeline. The panel is set up with the command table of the stock boot loader.
+
+If the devicetree of the OS has a ``simple-framebuffer`` node in ``/chosen``
+with a ``display`` phandle to an enabled node, U-Boot takes it for a promise
+that the driver takes over the display: it leaves the pipeline, the panel and
+the backlight on, fills in the node and enables it, and reserves the frame
+buffer. The reservation, ``/reserved-memory/framebuffer@...``, has an
+``iommu-addresses`` property and is the ``memory-region`` of OVL0, so that the
+IOMMU driver keeps the frame buffer mapped where the overlay reads it. For any
+other OS, the DSI driver shuts the pipeline down.
 
 The backlight is driven by the display PWM, as in the stock kernel
 devicetree. The stock LK, however, also programs the backlight driver of a
@@ -216,17 +226,25 @@ Boot menu
 ---------
 
 Hold Next while powering on to get the boot menu: start Android, recovery
-mode, fastboot mode or reboot. Previous, Next and the volume wheel move the
-cursor (turning the wheel clockwise moves down), Play/Pause selects. The menu
-waits until an entry is selected. U-Boot sees the keys as arrow keys and
-Enter (``mt6765-zaqe-p30-u-boot.dtsi`` changes their codes); the devicetree
-passed to Linux is not affected.
+mode, fastboot mode, restart or power off. Previous, Next and the volume wheel
+move the cursor (turning the wheel clockwise moves down), Play/Pause selects.
+On the UART, the arrow keys and Enter do the same. After five minutes without
+any key the device turns off, so that a menu does not empty the battery.
+
+Charging
+--------
+
+When the charger turned the device on (``cold,charger``), or Linux restarted
+with the ``charger`` reboot mode, Android is started with
+``androidboot.mode=charger`` and only shows its charging screen. A key held at
+power-on, a fastboot command or a recovery request in the BCB comes first.
 
 Fastboot
 --------
 
 To enter fastboot mode, hold Play/Pause while powering on, or run
-``fastboot reboot bootloader``. The fastboot buffer is 256 MiB at
+``fastboot reboot bootloader``. The display shows the state of the device and
+what the host does, with a menu to leave fastboot. The fastboot buffer is 256 MiB at
 0x58000000. AVB uses a separate 16 MiB bounce buffer at 0x68000000: it must
 not overlap ``loadaddr``, where the boot image is preloaded before it is
 verified. The preloader and BL31 decide at run time where some of their
