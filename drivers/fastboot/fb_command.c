@@ -257,12 +257,15 @@ void fastboot_clear_host_connected(void)
  */
 int fastboot_handle_command(char *cmd_string, char *response)
 {
+	const struct fastboot_monitor *monitor = fastboot_get_monitor();
 	int i;
 	char *cmd_parameter;
 
 	fastboot_command_received = true;
 	cmd_parameter = cmd_string;
 	strsep(&cmd_parameter, ":");
+	if (monitor && monitor->command)
+		monitor->command(cmd_string, cmd_parameter);
 
 	for (i = 0; i < FASTBOOT_COMMAND_COUNT; i++) {
 		if (commands[i].command &&
@@ -270,6 +273,8 @@ int fastboot_handle_command(char *cmd_string, char *response)
 			if (commands[i].dispatch) {
 				commands[i].dispatch(cmd_parameter,
 							response);
+				if (monitor && monitor->response)
+					monitor->response(response);
 				return i;
 			} else {
 				pr_err("command %s not supported.\n", cmd_string);
@@ -524,6 +529,7 @@ void fastboot_data_download(const void *fastboot_data,
 			    unsigned int fastboot_data_len,
 			    char *response)
 {
+	const struct fastboot_monitor *monitor = fastboot_get_monitor();
 #define BYTES_PER_DOT	0x20000
 	u32 pre_dot_num, now_dot_num;
 
@@ -547,6 +553,9 @@ void fastboot_data_download(const void *fastboot_data,
 		if (!(now_dot_num % fastboot_dot_line_width()))
 			putc('\n');
 	}
+	if (monitor && monitor->download)
+		monitor->download(fastboot_bytes_received,
+				  fastboot_bytes_expected);
 	*response = '\0';
 }
 
@@ -559,6 +568,8 @@ void fastboot_data_download(const void *fastboot_data,
  */
 void fastboot_data_complete(char *response)
 {
+	const struct fastboot_monitor *monitor = fastboot_get_monitor();
+
 	/* Download complete. Respond with "OKAY" */
 	fastboot_okay(NULL, response);
 	printf("\ndownloading of %d bytes finished\n", fastboot_bytes_received);
@@ -568,6 +579,8 @@ void fastboot_data_complete(char *response)
 #endif
 	fastboot_bytes_expected = 0;
 	fastboot_bytes_received = 0;
+	if (monitor && monitor->response)
+		monitor->response(response);
 }
 
 /**

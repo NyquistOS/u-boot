@@ -290,6 +290,18 @@ void fastboot_handle_boot(int command, bool success)
 	}
 }
 
+static const struct fastboot_monitor *fastboot_monitor;
+
+void fastboot_set_monitor(const struct fastboot_monitor *monitor)
+{
+	fastboot_monitor = monitor;
+}
+
+const struct fastboot_monitor *fastboot_get_monitor(void)
+{
+	return fastboot_monitor;
+}
+
 /**
  * fastboot_set_progress_callback() - set progress callback
  *

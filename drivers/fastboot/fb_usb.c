@@ -20,6 +20,7 @@
 int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
 		     ulong timeout_ms)
 {
+	const struct fastboot_monitor *monitor = fastboot_get_monitor();
 	struct udevice *udc;
 	ulong start;
 	int ret;
@@ -45,6 +46,9 @@ int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
 		goto out_unregister;
 	}
 
+	if (monitor && monitor->start)
+		monitor->start(timeout_ms);
+
 	start = get_timer(0);
 	while (!g_dnl_detach()) {
 		/*
@@ -60,7 +64,10 @@ int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
 		}
 #ifndef CONFIG_XPL_BUILD
 		/* SPL callers own the session lifetime and may have no console. */
-		if (CONFIG_IS_ENABLED(CMD_FASTBOOT_ABORT_KEYED)) {
+		if (monitor && monitor->poll) {
+			if (monitor->poll())
+				break;
+		} else if (CONFIG_IS_ENABLED(CMD_FASTBOOT_ABORT_KEYED)) {
 			if (tstc()) {
 				getchar();
 				puts("\rOperation aborted.\n");
@@ -73,6 +80,9 @@ int fastboot_usb_run(int controller_index, void *buf_addr, u32 buf_size,
 		schedule();
 		dm_usb_gadget_handle_interrupts(udc);
 	}
+
+	if (monitor && monitor->stop)
+		monitor->stop();
 
 out_unregister:
 	g_dnl_unregister();

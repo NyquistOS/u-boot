@@ -132,6 +132,44 @@ int fastboot_set_reboot_flag(enum fastboot_reboot_reason reason);
  */
 void fastboot_set_progress_callback(void (*progress)(const char *msg));
 
+/**
+ * struct fastboot_monitor - follow what fastboot does, to show it to the user
+ *
+ * @start: A USB session starts. @timeout_ms is as for fastboot_usb_run()
+ * @poll: Called all the time while waiting for the host. It may read the
+ *	  console, which fastboot leaves alone then. Return true to end the
+ *	  session
+ * @command: The host sent a command, which is executed next. @parameter is
+ *	     what follows the colon, or NULL
+ * @download: @received of @size bytes of an image have been received
+ * @response: The response to the command, starting with "OKAY" or "FAIL"
+ * @stop: The USB session is over
+ *
+ * All of them are optional.
+ */
+struct fastboot_monitor {
+	void (*start)(ulong timeout_ms);
+	bool (*poll)(void);
+	void (*command)(const char *command, const char *parameter);
+	void (*download)(u32 received, u32 size);
+	void (*response)(const char *response);
+	void (*stop)(void);
+};
+
+/**
+ * fastboot_set_monitor() - set who follows what fastboot does
+ *
+ * @monitor: Callbacks, or NULL for none
+ */
+void fastboot_set_monitor(const struct fastboot_monitor *monitor);
+
+/**
+ * fastboot_get_monitor() - get who follows what fastboot does
+ *
+ * Return: Callbacks, or NULL for none
+ */
+const struct fastboot_monitor *fastboot_get_monitor(void);
+
 /*
  * fastboot_init() - initialise new fastboot protocol session
  *
