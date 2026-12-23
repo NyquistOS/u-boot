@@ -109,6 +109,18 @@ config FASTBOOT_BUF_SIZE
 	  proper and SPL share this setting; an SPL caller needing a different
 	  size can pass it to fastboot_usb_run().
 
+config USB_FUNCTION_FASTBOOT_RX_SIZE
+	hex "Size of the USB requests of a fastboot download"
+	depends on USB_FUNCTION_FASTBOOT || SPL_USB_FUNCTION_FASTBOOT
+	range 0x1000 0x1000000
+	default 0x1000
+	help
+	  A download comes in USB requests of up to this many bytes, each of
+	  which U-Boot polls for, copies and queues again. Larger requests
+	  let a controller with DMA run at the speed of the bus. The buffer
+	  is allocated from the heap. The size has to be a multiple of the
+	  largest packet of the bus (1024 bytes for SuperSpeed).
+
 endif # FASTBOOT || SPL_FASTBOOT
 
 if FASTBOOT
