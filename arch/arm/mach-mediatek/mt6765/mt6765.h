@@ -3,6 +3,8 @@
 #ifndef __MT6765_H
 #define __MT6765_H
 
+#include <linux/kconfig.h>
+
 /**
  * mt6765_read_reset_status() - Export the reset cause and reboot mode
  *
@@ -31,5 +33,19 @@ void mt6765_spm_fw_handoff(void);
  * before the OS is started.
  */
 void mt6765_boot_info_handoff(void);
+
+/**
+ * mt6765_display_handover() - Let the OS take over the running display
+ *
+ * Describes the frame buffer in the OS devicetree and leaves the display on, if
+ * that devicetree says that the OS can take it over.
+ *
+ * @blob: OS devicetree
+ */
+#if IS_ENABLED(CONFIG_VIDEO_MEDIATEK_DSI)
+void mt6765_display_handover(void *blob);
+#else
+static inline void mt6765_display_handover(void *blob) {}
+#endif
 
 #endif /* __MT6765_H */

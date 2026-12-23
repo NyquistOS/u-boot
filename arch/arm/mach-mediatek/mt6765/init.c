@@ -356,6 +356,8 @@ int ft_system_setup(void *blob, struct bd_info *bd)
 		}
 	}
 
+	mt6765_display_handover(blob);
+
 	return 0;
 }
 
