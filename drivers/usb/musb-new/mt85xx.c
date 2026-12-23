@@ -51,6 +51,7 @@ struct mtk_musb_glue {
 	struct udevice *vusb33;
 	struct mtk_musb_config *cfg;
 	struct device dev;
+	bool powered;
 };
 
 #define to_mtk_musb_glue(d)	container_of(d, struct mtk_musb_glue, dev)
@@ -292,6 +293,7 @@ static int mtk_musb_init(struct musb *musb)
 		return ret;
 	}
 
+	glue->powered = true;
 	musb->isr = mtk_musb_interrupt;
 
 	/*
@@ -320,6 +322,7 @@ static int mtk_musb_exit(struct musb *musb)
 	clk_disable_bulk(&glue->clks);
 	if (glue->vusb33)
 		regulator_set_enable_if_allowed(glue->vusb33, false);
+	glue->powered = false;
 
 	return 0;
 }
@@ -474,7 +477,9 @@ static int musb_usb_remove(struct udevice *dev)
 #if !defined(CONFIG_USB_MUSB_HOST) && CONFIG_IS_ENABLED(DM_USB_GADGET)
 	usb_del_gadget_udc(&host->host->g);
 #endif
-	musb_stop(host->host);
+	/* removing the gadget driver has stopped the controller already */
+	if (glue->powered)
+		musb_stop(host->host);
 	free(host->host);
 	host->host = NULL;
 
@@ -537,4 +542,5 @@ U_BOOT_DRIVER(mtk_musb) = {
 #endif
 	.plat_auto	= sizeof(struct usb_plat),
 	.priv_auto	= sizeof(struct mtk_musb_glue),
+	.flags		= DM_FLAG_OS_PREPARE,
 };
