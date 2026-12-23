@@ -32,6 +32,7 @@
 
 #define DISP_REG_OVL_DATAPATH_CON 0x024
 #define OVL_LAYER_SMI_ID_EN		BIT(0)
+#define OVL_BGCLR_SEL_IN		BIT(2)
 
 #define DISP_REG_OVL_ROI_BGCLR	0x028
 #define OVL_COLOR_ALPHA			GENMASK(31, 24)
@@ -76,12 +77,15 @@
  * @supports_clrfmt_ext: the overlay has the CLRFMT_EXT bit depth register
  * @bypass_shadow: the shadow registers must be bypassed for the settings to
  *		   take effect
+ * @bgclr_in: the overlay blends its layers onto the output of the one before
+ *	      it, rather than onto the background colour
  * @gmc_bits: width of the GMC thresholds, in bits
  */
 struct mtk_disp_ovl_data {
 	bool smi_id_en;
 	bool supports_clrfmt_ext;
 	bool bypass_shadow;
+	bool bgclr_in;
 	unsigned int gmc_bits;
 };
 
@@ -205,6 +209,10 @@ void mtk_ovl_start(struct udevice *dev)
 		mtk_disp_comp_update(dev, DISP_REG_OVL_DATAPATH_CON,
 				     OVL_LAYER_SMI_ID_EN, OVL_LAYER_SMI_ID_EN);
 
+	if (ovl->data->bgclr_in)
+		mtk_disp_comp_update(dev, DISP_REG_OVL_DATAPATH_CON,
+				     OVL_BGCLR_SEL_IN, OVL_BGCLR_SEL_IN);
+
 	/*
 	 * Without a mutex-driven shadow update, the registers written above
 	 * only take effect if the shadow registers are bypassed.
@@ -241,6 +249,13 @@ static const struct mtk_disp_ovl_data mt6765_ovl_driver_data = {
 	.gmc_bits = 10,
 };
 
+static const struct mtk_disp_ovl_data mt6765_ovl_2l_driver_data = {
+	.smi_id_en = true,
+	.bypass_shadow = true,
+	.bgclr_in = true,
+	.gmc_bits = 10,
+};
+
 static const struct mtk_disp_ovl_data mt8192_ovl_driver_data = {
 	.smi_id_en = true,
 	.gmc_bits = 10,
@@ -256,6 +271,10 @@ static const struct udevice_id mtk_disp_ovl_ids[] = {
 	{
 		.compatible = "mediatek,mt6765-disp-ovl",
 		.data = (ulong)&mt6765_ovl_driver_data,
+	},
+	{
+		.compatible = "mediatek,mt6765-disp-ovl-2l",
+		.data = (ulong)&mt6765_ovl_2l_driver_data,
 	},
 	{
 		/* the MT8189 OVL is the MT8366 one */

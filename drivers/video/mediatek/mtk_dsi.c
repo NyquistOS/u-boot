@@ -11,6 +11,7 @@
 #include <asm/io.h>
 #include <backlight.h>
 #include <clk.h>
+#include <cpu_func.h>
 #include <div64.h>
 #include <dm.h>
 #include <dm/device_compat.h>
@@ -23,8 +24,10 @@
 #include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <mipi_dsi.h>
+#include <mtk_dsi.h>
 #include <panel.h>
 #include <phy-mipi-dphy.h>
+#include <power-domain.h>
 #include <regmap.h>
 #include <syscon.h>
 #include <video.h>
@@ -46,7 +49,7 @@ DECLARE_GLOBAL_DATA_PTR;
 #define MTK_DSI_MAX_HEIGHT 2160
 
 /* the longest of the DSI paths below */
-#define MTK_DSI_MAX_COMPS  7
+#define MTK_DSI_MAX_COMPS  8
 
 /* one microsecond apart, as many as the engine may need to take a RACK */
 #define MTK_DSI_RACK_RETRIES 1000
@@ -206,6 +209,7 @@ struct mtk_dsi_priv {
 	struct clk *digital_clk;
 	struct mtk_dsi_phy_timing phy_timing;
 	u64 data_rate;
+	bool keep_running;
 };
 
 /**
@@ -259,10 +263,21 @@ static const struct mtk_dsi_comp mt8366_dsi_path[] = {
 	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start,	mtk_rdma_stop },
 };
 
-/* the MT6765 DSI is the MT8365 one, fed by the rdma as on the MT8366 */
+static const struct mtk_dsi_comp mt6765_dsi_path[] = {
+	{ "ovl0",	mtk_ovl_config,		mtk_ovl_start,	mtk_ovl_stop },
+	{ "ovl-2l0",	mtk_ovl_config,		mtk_ovl_start,	mtk_ovl_stop },
+	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start,	mtk_rdma_stop },
+	{ "color0",	mtk_color_config,	mtk_color_start },
+	{ "ccorr0",	mtk_ccorr_config,	mtk_ccorr_start },
+	{ "aal0",	mtk_aal_config,		mtk_aal_start },
+	{ "gamma0",	mtk_gamma_config,	mtk_gamma_start },
+	{ "dither0",	mtk_dither_config,	mtk_dither_start },
+};
+
+/* the MT6765 DSI is the MT8365 one */
 static const struct mtk_dsi_data mt6765_dsi_data = {
-	.path = mt8366_dsi_path,
-	.path_len = ARRAY_SIZE(mt8366_dsi_path),
+	.path = mt6765_dsi_path,
+	.path_len = ARRAY_SIZE(mt6765_dsi_path),
 	.ddp_connect = mt6765_ddp_ovl_to_dsi,
 	.shadow_dbg_off = DSI_SHADOW_DEBUG,
 	.vm_cmdq_off = 0x130,
@@ -1132,6 +1147,14 @@ static int mtk_dsi_probe(struct udevice *dev)
 
 	mtk_dsi_lane_ready(dsi);
 
+	/* don't show what the memory holds until there is a picture */
+	memset((void *)plat->base, 0,
+	       timing.hactive.typ * timing.vactive.typ * VNBYTES(VIDEO_BPP32));
+	flush_dcache_range(plat->base, ALIGN(plat->base + timing.hactive.typ *
+					     timing.vactive.typ *
+					     VNBYTES(VIDEO_BPP32),
+					     CONFIG_SYS_CACHELINE_SIZE));
+
 	/* the overlay comes first in every path */
 	ret = mtk_ovl_layer(dsi->comps[0], plat, &timing);
 	if (ret)
@@ -1161,9 +1184,16 @@ err_power_off:
 	return ret;
 }
 
+void mtk_dsi_keep_running(struct udevice *dev)
+{
+	struct mtk_dsi_priv *dsi = dev_get_priv(dev);
+
+	dsi->keep_running = true;
+}
+
 /*
- * Linux cannot take over a running pipeline: shut it down before booting
- * the OS, or the DMA masters keep scanning out memory the kernel reuses.
+ * Unless the OS takes over the running pipeline, shut it down before booting
+ * it, or the DMA masters keep scanning out memory the kernel reuses.
  */
 static int mtk_dsi_remove(struct udevice *dev)
 {
@@ -1172,7 +1202,7 @@ static int mtk_dsi_remove(struct udevice *dev)
 	int ret;
 
 	/* nothing was set up before relocation */
-	if (!dsi->dev)
+	if (!dsi->dev || dsi->keep_running)
 		return 0;
 
 	/* don't light a blank panel until the OS has set it up again */
@@ -1187,6 +1217,7 @@ static int mtk_dsi_remove(struct udevice *dev)
 	mdelay(MTK_DSI_FRAME_MS);
 
 	mtk_dsi_power_off(dsi);
+	dev_power_domain_off(dev);
 
 	return 0;
 }
@@ -1228,5 +1259,6 @@ U_BOOT_DRIVER(mtk_dsi) = {
 	.remove	   = mtk_dsi_remove,
 	.bind	   = mtk_dsi_bind,
 	.priv_auto = sizeof(struct mtk_dsi_priv),
-	.flags	   = DM_FLAG_PRE_RELOC | DM_FLAG_OS_PREPARE,
+	.flags	   = DM_FLAG_PRE_RELOC | DM_FLAG_OS_PREPARE |
+		     DM_FLAG_LEAVE_PD_ON,
 };

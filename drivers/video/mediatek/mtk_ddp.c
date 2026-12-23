@@ -41,15 +41,19 @@
 #define MT8365_DSI0_SEL_IN_DITHER				0x1
 
 /*
- * The MT6765 has the same muxes, plus a selector in front of the rdma
- * output, and can feed the DSI straight from the rdma. The values are the
- * ones of the MediaTek BSP routing table.
+ * The MT6765 has the same muxes, plus a second overlay and a selector in front
+ * of the rdma output. The values are the ones of the Linux
+ * mmsys_mt6765_routing_table.
  */
+#define MT6765_OVL0_MOUT_OVL0_2L				BIT(1)
+
+#define MT6765_DISP_REG_CONFIG_DISP_OVL0_2L_MOUT_EN	0xf40
+#define MT6765_OVL0_2L_MOUT_PATH0				BIT(0)
+
+#define MT6765_PATH0_SEL_IN_OVL0_2L				0x1
+
 #define MT6765_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_IN_SOUT_SEL	0xf48
 #define MT6765_RDMA0_RSZ0_IN_SOUT_TO_VIRTUAL0			0x0
-
-#define MT6765_RDMA0_SOUT_DSI0					0x0
-#define MT6765_DSI0_SEL_IN_RDMA0				0x0
 
 /*
  * mt8366-generation mmsys uses a multi-stage crossbar instead of the simple
@@ -111,13 +115,17 @@ void mt8365_ddp_ovl_to_dsi(void __iomem *mmsys_base)
 
 void mt6765_ddp_ovl_to_dsi(void __iomem *mmsys_base)
 {
-	/* OVL0 -> RDMA0 */
+	/* OVL0 -> OVL0_2L */
 	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_OVL0_MOUT_EN,
-		     MT8365_OVL0_MOUT_PATH0_SEL, MT8365_DISP_MS_IN_OUT_MASK);
-	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_SEL_IN,
-		     MT8365_RDMA0_SEL_IN_OVL0, MT8365_DISP_MS_IN_OUT_MASK);
+		     MT6765_OVL0_MOUT_OVL0_2L, MT8365_DISP_MS_IN_OUT_MASK);
 
-	/* RDMA0 -> DSI0 */
+	/* OVL0_2L -> RDMA0 */
+	mtk_ddp_mask(mmsys_base, MT6765_DISP_REG_CONFIG_DISP_OVL0_2L_MOUT_EN,
+		     MT6765_OVL0_2L_MOUT_PATH0, MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_SEL_IN,
+		     MT6765_PATH0_SEL_IN_OVL0_2L, MT8365_DISP_MS_IN_OUT_MASK);
+
+	/* RDMA0 -> COLOR0, which goes on to CCORR0, AAL0, GAMMA0 and DITHER0 */
 	mtk_ddp_mask(mmsys_base,
 		     MT6765_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_IN_SOUT_SEL,
 		     MT6765_RDMA0_RSZ0_IN_SOUT_TO_VIRTUAL0,
@@ -125,9 +133,15 @@ void mt6765_ddp_ovl_to_dsi(void __iomem *mmsys_base)
 	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_RSZ0_SEL_IN,
 		     MT8365_RDMA0_RSZ0_SEL_IN_RDMA0, MT8365_DISP_MS_IN_OUT_MASK);
 	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_RDMA0_SOUT_SEL,
-		     MT6765_RDMA0_SOUT_DSI0, MT8365_DISP_MS_IN_OUT_MASK);
+		     MT8365_RDMA0_SOUT_COLOR0, MT8365_DISP_MS_IN_OUT_MASK);
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_COLOR0_SEL_IN,
+		     MT8365_DISP_COLOR_SEL_IN_COLOR0, MT8365_DISP_MS_IN_OUT_MASK);
+
+	/* DITHER0 -> DSI0 */
+	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_DITHER0_MOUT_EN,
+		     MT8365_DITHER_MOUT_EN_DSI0, MT8365_DISP_MS_IN_OUT_MASK);
 	mtk_ddp_mask(mmsys_base, MT8365_DISP_REG_CONFIG_DISP_DSI0_SEL_IN,
-		     MT6765_DSI0_SEL_IN_RDMA0, MT8365_DISP_MS_IN_OUT_MASK);
+		     MT8365_DSI0_SEL_IN_DITHER, MT8365_DISP_MS_IN_OUT_MASK);
 }
 
 /*
