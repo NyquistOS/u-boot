@@ -51,6 +51,9 @@ DECLARE_GLOBAL_DATA_PTR;
 /* one microsecond apart, as many as the engine may need to take a RACK */
 #define MTK_DSI_RACK_RETRIES 1000
 
+/* one frame at 60 Hz */
+#define MTK_DSI_FRAME_MS 17
+
 #define DSI_START		0x00
 
 #define DSI_INTEN		0x08
@@ -210,11 +213,13 @@ struct mtk_dsi_priv {
  * @alias: device tree alias of the component
  * @config: set the frame size of the component
  * @start: start the component
+ * @stop: stop the component, for those that access the memory on their own
  */
 struct mtk_dsi_comp {
 	const char *alias;
 	void (*config)(struct udevice *dev, const struct display_timing *timing);
 	void (*start)(struct udevice *dev);
+	void (*stop)(struct udevice *dev);
 };
 
 /**
@@ -240,8 +245,8 @@ struct mtk_dsi_data {
 
 /* the paths are the main ones of the Linux mtk_drm_drv driver data */
 static const struct mtk_dsi_comp mt8365_dsi_path[] = {
-	{ "ovl0",	mtk_ovl_config,		mtk_ovl_start },
-	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start },
+	{ "ovl0",	mtk_ovl_config,		mtk_ovl_start,	mtk_ovl_stop },
+	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start,	mtk_rdma_stop },
 	{ "color0",	mtk_color_config,	mtk_color_start },
 	{ "ccorr0",	mtk_ccorr_config,	mtk_ccorr_start },
 	{ "aal0",	mtk_aal_config,		mtk_aal_start },
@@ -250,8 +255,8 @@ static const struct mtk_dsi_comp mt8365_dsi_path[] = {
 };
 
 static const struct mtk_dsi_comp mt8366_dsi_path[] = {
-	{ "ovl0",	mtk_ovl_config,		mtk_ovl_start },
-	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start },
+	{ "ovl0",	mtk_ovl_config,		mtk_ovl_start,	mtk_ovl_stop },
+	{ "rdma0",	mtk_rdma_config,	mtk_rdma_start,	mtk_rdma_stop },
 };
 
 /* the MT6765 DSI is the MT8365 one, fed by the rdma as on the MT8366 */
@@ -1163,10 +1168,23 @@ err_power_off:
 static int mtk_dsi_remove(struct udevice *dev)
 {
 	struct mtk_dsi_priv *dsi = dev_get_priv(dev);
+	unsigned int i;
+	int ret;
 
 	/* nothing was set up before relocation */
 	if (!dsi->dev)
 		return 0;
+
+	/* don't light a blank panel until the OS has set it up again */
+	ret = panel_set_backlight(dsi->panel, BACKLIGHT_OFF);
+	if (ret && ret != -ENOSYS)
+		dev_err(dev, "failed to turn off backlight: %d\n", ret);
+
+	/* the DSI still runs, to drain the frame the others have begun */
+	for (i = 0; i < dsi->data->path_len; i++)
+		if (dsi->data->path[i].stop)
+			dsi->data->path[i].stop(dsi->comps[i]);
+	mdelay(MTK_DSI_FRAME_MS);
 
 	mtk_dsi_power_off(dsi);
 

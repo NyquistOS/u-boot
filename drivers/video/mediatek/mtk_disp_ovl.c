@@ -213,6 +213,11 @@ void mtk_ovl_start(struct udevice *dev)
 			    (ovl->data->bypass_shadow ? OVL_BYPASS_SHADOW : 0));
 }
 
+void mtk_ovl_stop(struct udevice *dev)
+{
+	mtk_disp_comp_write(dev, DISP_REG_OVL_EN, 0);
+}
+
 static int mtk_disp_ovl_probe(struct udevice *dev)
 {
 	struct mtk_disp_ovl_priv *ovl = dev_get_priv(dev);

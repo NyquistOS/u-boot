@@ -99,6 +99,11 @@ void mtk_rdma_start(struct udevice *dev)
 			     RDMA_ENGINE_EN);
 }
 
+void mtk_rdma_stop(struct udevice *dev)
+{
+	mtk_disp_comp_update(dev, DISP_REG_RDMA_GLOBAL_CON, 0, RDMA_ENGINE_EN);
+}
+
 static int mtk_disp_rdma_probe(struct udevice *dev)
 {
 	struct mtk_disp_rdma_priv *rdma = dev_get_priv(dev);

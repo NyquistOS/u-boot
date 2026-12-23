@@ -148,11 +148,12 @@ static int ili9806e_dsi_enable_backlight(struct udevice *dev)
 	if (ret)
 		return ret;
 
-	/* reset pulse, with the delays of the vendor code */
-	dm_gpio_set_value(&priv->reset_gpio, 0);
-	mdelay(50);
+	/*
+	 * The reset pulse takes 10 us. The controller then needs 5 ms, or
+	 * 120 ms if it was running before a warm reset.
+	 */
 	dm_gpio_set_value(&priv->reset_gpio, 1);
-	mdelay(50);
+	mdelay(1);
 	dm_gpio_set_value(&priv->reset_gpio, 0);
 	mdelay(120);
 

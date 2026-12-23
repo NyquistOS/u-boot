@@ -27,4 +27,10 @@ void mtk_rdma_config(struct udevice *dev, const struct display_timing *timing);
  */
 void mtk_rdma_start(struct udevice *dev);
 
+/**
+ * mtk_rdma_stop() - stop an rdma
+ * @dev: rdma device
+ */
+void mtk_rdma_stop(struct udevice *dev);
+
 #endif /* _MTK_DISP_RDMA_H */

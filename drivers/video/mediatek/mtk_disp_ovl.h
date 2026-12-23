@@ -42,4 +42,10 @@ int mtk_ovl_layer(struct udevice *dev, const struct video_uc_plat *plat,
  */
 void mtk_ovl_start(struct udevice *dev);
 
+/**
+ * mtk_ovl_stop() - stop an overlay from fetching pixels
+ * @dev: overlay device
+ */
+void mtk_ovl_stop(struct udevice *dev);
+
 #endif /* _MTK_DISP_OVL_H */
