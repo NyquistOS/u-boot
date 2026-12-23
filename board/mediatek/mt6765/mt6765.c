@@ -4,6 +4,7 @@
  */
 
 #include <blk.h>
+#include <dm.h>
 #include <memalign.h>
 #include <env.h>
 #include <init.h>
@@ -12,7 +13,9 @@
 #include <stdio.h>
 #include <asm/gpio.h>
 #include <dm/ofnode.h>
+#include <linux/bitops.h>
 #include <linux/ctype.h>
+#include <power/pmic.h>
 
 /*
  * The factory stores the serial number in the proinfo partition of the
@@ -22,6 +25,10 @@
  */
 #define PROINFO_SERIALNO_OFFSET		116
 #define PROINFO_SERIALNO_LEN		19
+
+/* MT6357: the charger input is powered */
+#define MT6357_CHR_TOP_CON0		0xa88
+#define MT6357_RGS_CHRDET		BIT(4)
 
 static int serialno_from_proinfo(struct blk_desc *desc, char *serialno)
 {
@@ -79,12 +86,32 @@ static void board_id_setup(void)
 	env_set_hex("adtbo_id", id);
 }
 
+/*
+ * Set ${usb_power} if something powers the USB port, for the scripts that
+ * only have to look for a USB host then. If in doubt, there may be one.
+ */
+static void usb_power_setup(void)
+{
+	struct udevice *pmic;
+	int val;
+
+	if (!uclass_get_device_by_driver(UCLASS_PMIC, DM_DRIVER_GET(mtk_pwrap),
+					 &pmic)) {
+		val = pmic_reg_read(pmic, MT6357_CHR_TOP_CON0);
+		if (val >= 0 && !(val & MT6357_RGS_CHRDET))
+			return;
+	}
+
+	env_set("usb_power", "1");
+}
+
 int misc_init_r(void)
 {
 	char serialno[PROINFO_SERIALNO_LEN + 1];
 	struct mmc *mmc;
 
 	board_id_setup();
+	usb_power_setup();
 
 	if (env_get("serial#"))
 		return 0;
